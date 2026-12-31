@@ -74,9 +74,9 @@ function box() {
 
 export const SAMPLES = [
   { id: 'flans', name: 'Flanş', note: 'Göbek, cıvata delikleri, radyüs', mat: 'steel', make: flange },
-  { id: 'mil', name: 'Kademeli mil', note: 'Döndürme ve kama kanalı', mat: 'steel', make: shaft },
+  { id: 'mil', name: 'Kademeli mil', note: 'Döndürme ve kama kanalı', mat: 'steel', make: shaft, paper: { tl: { 'c0:0.0,0.0,0.0|0|25.00': 'h6' }, sf: [{ id: 'yz1', v: 'front', ra: '0,8', k: 'bar', p: [9, 12.5], d: [1, 0], n: 1 }], seq: 1 } }, // rulman oturan uç: dar tolerans, taşlanmış yüzey
   { id: 'braket', name: 'L braket', note: 'Gömme başlı cıvata delikleri', mat: 'alu', make: bracket },
   { id: 'somun', name: 'M12 somun', note: 'Altıgen ve diş', mat: 'brass', make: nut },
   { id: 'kutu', name: 'Kutu', note: 'İçi boşaltılmış gövde', mat: 'pom', make: box },
 ];
-export const fresh = s => { const features = s.make(); return { name: s.name, mat: s.mat, features, n: features.length + 1 }; };
+export const fresh = s => { const features = s.make(); return { name: s.name, mat: s.mat, features, n: features.length + 1, ...(s.paper && { paper: JSON.parse(JSON.stringify(s.paper)) }) }; };

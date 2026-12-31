@@ -6,6 +6,7 @@ import { Store } from './store.js';
 import { Paper } from './paper.js';
 import * as SK from './sketchmodel.js';
 import * as D from './drawing.js';
+import { limits, general, tidyTol, meaning } from './fits.js';
 import { solve } from './solver.js';
 import { findRegions, toPolygon, inside, curvesOf } from './profile.js';
 import { PLANES, frameOn, shifted, to2, to3, sub, dot, cross, len, mul, unit } from './geom.js';
@@ -28,7 +29,7 @@ const TYPES = {
 const kindOf = f => (f.type === 'extrude' && f.op === 'cut' ? ['Kes', 'Cut', 'cut'] : TYPES[f.type]);
 const PART_TOOLS = [['sketch', 'Çizim', 'sketch'], ['extrude', 'Uzat', 'extrude'], ['cut', 'Kes', 'cut'], ['revolve', 'Döndür', 'revolve'], ['hole', 'Delik', 'hole'], 0, ['fillet', 'Radyüs', 'fillet'], ['chamfer', 'Pah', 'chamfer'], ['shell', 'Kabuk', 'shell'], ['pattern', 'Çoğalt', 'pattern'], ['mirror', 'Aynala', 'mirror'], 0, ['measure', 'Ölç', 'measure'], ['section', 'Kesit', 'section'], ['info', 'Bilgi', 'info']];
 const SKETCH_TOOLS = [['select', 'Seç', 'select'], 0, ['rect', 'Dikdörtgen', 'rect'], ['circle', 'Daire', 'circle'], ['line', 'Çizgi', 'line'], ['arc', 'Yay', 'arc'], ['slot', 'Kanal', 'slot'], ['poly', 'Çokgen', 'poly'], 0, ['dim', 'Ölçü', 'dim'], ['rel', 'İlişki', 'rel'], ['aux', 'Yardımcı', 'aux'], ['del', 'Sil', 'trash']];
-const PAPER_TOOLS = [['pdf', 'PDF indir', 'down'], ['png', 'Resim indir', 'image'], 0, ['cut', 'Kesit', 'section'], ['dimadd', 'Ölçü ekle', 'dim'], ['dimreset', 'Ölçüleri sıfırla', 'reset'], ['hidden', 'Gizli çizgi', 'hidden'], 0, ['sheet', 'Kağıt, ölçek', 'scale'], ['title', 'Antet', 'title'], ['pfit', 'Sığdır', 'fit'], 0, ['learn', 'Nasıl okunur?', 'book']];
+const PAPER_TOOLS = [['pdf', 'PDF indir', 'down'], ['png', 'Resim indir', 'image'], 0, ['cut', 'Kesit', 'section'], ['dimadd', 'Ölçü ekle', 'dim'], ['surf', 'Yüzey işareti', 'rough'], ['dimreset', 'Ölçüleri sıfırla', 'reset'], ['hidden', 'Gizli çizgi', 'hidden'], 0, ['sheet', 'Kağıt, ölçek', 'scale'], ['title', 'Antet', 'title'], ['pfit', 'Sığdır', 'fit'], 0, ['learn', 'Nasıl okunur?', 'book']];
 const PLANE_TR = { front: 'Ön düzlem', top: 'Üst düzlem', right: 'Sağ düzlem' };
 
 /* ================= durum ================= */
@@ -46,7 +47,7 @@ const sketcher = new Sketcher($('sk'), {
   view: () => viewer.flat(), pan: (x, y) => viewer.pan(x, y), zoom: (f, x, y) => viewer.zoom(f, x, y),
   onTool: () => tools(), onChange: () => { sketchPanel(); bar(); guide?.check(); }, onDrag: () => sketchValues(), onPick: focus => { if (focus && matchMedia('(pointer:fine)').matches) focusFirst(); }, onDrawn: () => guide?.check(), topInset: () => ($('coach').hidden && $('hint').hidden ? 0 : $('top').offsetHeight + 4),
 });
-const paper = new Paper($('paper'), { adding: () => !!S.adding, onSel: id => { S.psel = id; drawPaper(); paperPanel(); }, onMove: movePaper, onMoved: () => commit(), onCurve: addDim });
+const paper = new Paper($('paper'), { adding: () => !!S.adding || !!S.surf, onSel: id => { S.psel = id; drawPaper(); paperPanel(); if (id) paper.reveal(id); else paper.rest(); }, onMove: movePaper, onMoved: () => { mine(); commit(); }, onCurve: (hit, at) => (S.surf ? addSurf(hit, at) : addDim(hit, at)) });
 
 /* ================= parça ve geçmiş ================= */
 const uid = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -91,7 +92,7 @@ function bar() {
 }
 function tools() {
   const T = S.mode === 'sketch' ? SKETCH_TOOLS : S.mode === 'paper' ? PAPER_TOOLS : PART_TOOLS, el = $('tools'), cfg = S.part?.paper;
-  const on = id => (S.mode === 'sketch' ? sketcher.tool === id : S.mode === 'paper' ? (id === 'cut' && cfg?.cut !== 'none') || (id === 'dimadd' && S.adding) || (id === 'hidden' && cfg?.hidden) || S.pmode === id : (id === 'section' && S.sec) || (id === 'measure' && S.measure));
+  const on = id => (S.mode === 'sketch' ? sketcher.tool === id : S.mode === 'paper' ? (id === 'cut' && cfg?.cut !== 'none') || (id === 'dimadd' && S.adding) || (id === 'surf' && S.surf) || (id === 'hidden' && cfg?.hidden) || S.pmode === id : (id === 'section' && S.sec) || (id === 'measure' && S.measure));
   const off = id => (S.mode === 'part' ? !S.model && ['hole', 'fillet', 'chamfer', 'shell', 'pattern', 'mirror', 'measure', 'section', 'info'].includes(id) : S.mode === 'sketch' && ['aux', 'del'].includes(id) && !sketcher.sel?.length);
   if (el.dataset.m !== S.mode) { el.dataset.m = S.mode; el.innerHTML = T.map(t => (t ? `<button type="button" data-t="${t[0]}">${icon(t[2])}${t[1]}</button>` : '<hr>')).join(''); el.scrollLeft = 0; }
   for (const b of el.querySelectorAll('button')) { b.setAttribute('aria-pressed', !!on(b.dataset.t)); b.disabled = off(b.dataset.t); b.classList.toggle('next', guide?.target === b.dataset.t); }
@@ -101,7 +102,7 @@ function side() {
 }
 const SKH = { select: 'Seçmek için dokun, taşımak için sürükle. Ölçü etiketine dokunup değerini değiştirebilirsin.', rect: () => (sketcher.opt.center ? 'Ortasından köşesine doğru sürükle.' : 'Bir köşeden karşı köşeye sürükle.'), circle: 'Merkezden dışarı doğru sürükle.', line: () => (sketcher.pts.length ? 'Sıradaki noktaya dokun. Başladığın noktaya dönünce şekil kapanır.' : 'Çizginin başlayacağı noktaya dokun.'), arc: () => ['Yayın başlangıcına dokun.', 'Bittiği yere dokun.', 'Yayın geçeceği noktaya dokun.'][sketcher.pts.length] || '', slot: 'Kanalın bir ucundan öbür ucuna sürükle.', poly: 'Merkezden dışarı doğru sürükle.', dim: 'Ölçülecek çizgiye dokun. İki şeyin arası için ikisine de dokun, sonra değeri yaz.', rel: 'Bir ya da daha çok çizgi seç, sonra ilişkiyi seç (yatay, dik, eşit, teğet…).' };
 function hint(t) {
-  if (t === undefined) { if (S.plane) t = S.model ? 'Nereye çizeceksin? Bir düzleme ya da parçanın düz bir yüzeyine dokun.' : 'Nereye çizeceksin? Renkli düzlemlerden birine dokun.'; else if (S.mode === 'sketch') { const h = SKH[sketcher.tool]; t = typeof h === 'function' ? h() : h; } else if (S.mode === 'paper' && S.adding) t = S.adding.first ? 'Uzunluğu için ölçünün duracağı yere dokun. İki çizginin arası için ikinci çizgiye dokun.' : 'Ölçülecek çizgiye ya da daireye dokun.'; else t = S.hintText || ''; }
+  if (t === undefined) { if (S.plane) t = S.model ? 'Nereye çizeceksin? Bir düzleme ya da parçanın düz bir yüzeyine dokun.' : 'Nereye çizeceksin? Renkli düzlemlerden birine dokun.'; else if (S.mode === 'sketch') { const h = SKH[sketcher.tool]; t = typeof h === 'function' ? h() : h; } else if (S.mode === 'paper' && S.surf) t = 'İşaretin konacağı kenara ya da daireye dokun.'; else if (S.mode === 'paper' && S.adding) t = S.adding.first ? 'Uzunluğu için ölçünün duracağı yere dokun. İki çizginin arası için ikinci çizgiye dokun.' : 'Ölçülecek çizgiye ya da daireye dokun.'; else t = S.hintText || ''; }
   $('hint').hidden = !t || (guide?.on && !!guide.text); $('hint').textContent = t;
 }
 
@@ -150,7 +151,7 @@ function selPanel() {
 }
 
 /* ================= panel ================= */
-const PAPER_HELP = { mini: 1, title: 'Teknik resim', html: '<p class="note">Görünüşler ve ölçüler parçadan kendiliğinden çıkar; parça değişince resim de değişir.</p><p class="note">Bir ölçüyü taşımak için önce ona dokun, sonra sürükle. Eksik ölçüyü “Ölçü ekle” ile koy.</p>' };
+const PAPER_HELP = { mini: 1, title: 'Teknik resim', html: '<p class="note">Görünüşler ve ölçüler parçadan kendiliğinden çıkar; parça değişince resim de değişir.</p><p class="note">Bir ölçüyü taşımak için önce ona dokun, sonra sürükle. Eksik ölçüyü “Ölçü ekle” ile koy.</p><p class="note">Seçtiğin ölçüye tolerans yazabilirsin. “Yüzey işareti” ile de kenarlara Ra değeri konur.</p>' };
 /** p: {title, html, ok, x, on, input, mini} ya da null */
 function panel(p) {
   if (!p && S.mode === 'paper' && matchMedia('(min-width:860px)').matches) p = PAPER_HELP; const el = $('panel'); el.hidden = !p; S.panel = p; if (!p) { el.innerHTML = ''; return; } el.className = p.mini ? 'mini' : ''; const top = el.scrollTop;
@@ -372,33 +373,70 @@ $('undo').onclick = () => travel(-1); $('redo').onclick = () => travel(1); $('na
 $('tabPart').innerHTML = icon('part') + 'Parça'; $('tabPaper').innerHTML = icon('paper') + 'Teknik resim'; $('tabPart').onclick = () => { if (S.mode === 'paper') { leavePaper(); layout(); overlay(); selPanel(); } }; $('tabPaper').onclick = () => { if (S.mode !== 'paper') showPaper(); };
 addEventListener('keydown', e => {
   if (lesson?.on) return; if ($('dlg').open || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) { if (e.key === 'Escape') document.activeElement.blur(); return; } const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
-  if (c && k === 'z') { e.preventDefault(); travel(e.shiftKey ? 1 : -1); } else if (c && k === 'y') { e.preventDefault(); travel(1); } else if (k === 'escape') { if (S.mode === 'sketch') { if (sketcher.pts.length) { sketcher.pts = []; sketcher.draw(); } else sketcher.setTool('select'); } else if (S.cmd) endCmd(false); else if (S.plane) endPlane(); else { stopMeasure(); select([]); panel(null); tools(); } }
+  if (c && k === 'z') { e.preventDefault(); travel(e.shiftKey ? 1 : -1); } else if (c && k === 'y') { e.preventDefault(); travel(1); } else if (k === 'escape') { if (S.mode === 'sketch') { if (sketcher.pts.length) { sketcher.pts = []; sketcher.draw(); } else sketcher.setTool('select'); } else if (S.cmd) endCmd(false); else if (S.plane) endPlane(); else if (S.mode === 'paper') { S.adding = S.psel = S.pmode = null; S.surf = false; panel(null); drawPaper(); paper.rest(); } else { stopMeasure(); select([]); panel(null); tools(); } }
   else if (k === 'enter') { if (S.cmd) S.panel.ok(); else if (S.mode === 'sketch') $('skOk').click(); } else if (k === 'delete' || k === 'backspace') { if (S.mode === 'sketch') sketcher.removeSel(); else if (S.mode === 'paper' && S.psel) paperTool('dimdel'); else if (S.tree && !S.cmd) removeFeature(byId(S.tree)); }
-  else if (!c && S.mode === 'sketch') { const t = { l: 'line', r: 'rect', c: 'circle', a: 'arc', d: 'dim', s: 'select' }[k]; if (t) runTool(t); } else if (!c && k === 'f') viewer.fit();
+  else if (!c && S.mode === 'sketch') { const t = { l: 'line', r: 'rect', c: 'circle', a: 'arc', d: 'dim', s: 'select' }[k]; if (t) runTool(t); } else if (!c && k === 'f') (S.mode === 'paper' ? paper : viewer).fit();
 });
 
 /* ================= teknik resim ================= */
-const cfg = () => (S.part.paper = { ...D.paperDefaults(), ...S.part.paper }), today = () => new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+/** Resmin ayarları. Hep aynı nesne döner; yoksa açık kalan panel eski kopyayı değiştirir. */
+const cfg = () => { const p = S.part.paper ||= {}, d = D.paperDefaults(); for (const k in d) if (p[k] === undefined) p[k] = d[k]; return p; }, today = () => new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 async function showPaper() {
-  if (S.cmd) return; if (!S.model) { toast('Teknik resim için önce bir parça oluştur.'); return; } stopMeasure(); S.choose = null; select([]); if (S.plane) endPlane(); panel(null); S.mode = 'paper'; S.adding = null; S.psel = null; S.pmode = null; hideHello(); layout(); panel(null); $('tabPart').setAttribute('aria-selected', false); $('tabPaper').setAttribute('aria-selected', true); await projectPaper(); guide?.check();
+  if (S.cmd) return; if (!S.model) { toast('Teknik resim için önce bir parça oluştur.'); return; } stopMeasure(); S.choose = null; select([]); if (S.plane) endPlane(); panel(null); S.mode = 'paper'; S.adding = null; S.surf = false; S.psel = null; S.pmode = null; hideHello(); layout(); panel(null); $('tabPart').setAttribute('aria-selected', false); $('tabPaper').setAttribute('aria-selected', true); await projectPaper(); guide?.check();
 }
-function leavePaper() { if (S.mode !== 'paper') return; S.mode = 'part'; S.adding = null; S.pmode = null; panel(null); $('tabPart').setAttribute('aria-selected', true); $('tabPaper').setAttribute('aria-selected', false); }
+function leavePaper() { if (S.mode !== 'paper') return; S.mode = 'part'; S.adding = null; S.surf = false; S.pmode = null; panel(null); $('tabPart').setAttribute('aria-selected', true); $('tabPaper').setAttribute('aria-selected', false); }
 async function projectPaper() {
   const w = D.wanted(S.model, cfg()), k = Object.keys(w), m = S.model; $('busy').hidden = false; try { const r = await engine.call('project', { views: k.map(q => w[q]) }); if (m !== S.model || S.mode !== 'paper') return; S.proj = {}; k.forEach((q, i) => { S.proj[q] = { ...r[i], cutAt: w[q].cut?.p }; }); dropStale(); drawPaper(); } catch (e) { console.error(e); toast('Teknik resim çıkarılamadı. Parçayı biraz değiştirip tekrar dene.'); } finally { $('busy').hidden = true; }
 }
-function drawPaper() { if (!S.proj) return; S.doc = D.compose(S.part, S.model, S.proj, cfg(), MATS[S.part.mat], today()); paper.set(S.doc, S.psel); if (S.adding?.first) markCurve(); tools(); hint(); }
-/** Parça değişince yerini kaybeden elle eklenmiş ölçüleri kaldır */
-function dropStale() { const c = cfg(); if (!c.add.length) return; const n = c.add.length, ok = (v, p) => (S.proj[v]?.vis || []).some(q => (q.t === 'l' ? D_on(p, q.a, q.b) : q.o && (Math.hypot(q.o[0] - p[0], q.o[1] - p[1]) < 0.01 || Math.abs(Math.hypot(q.o[0] - p[0], q.o[1] - p[1]) - q.r) < 0.01))); c.add = c.add.filter(d => S.proj[d.v] && (d.t === 'lin' ? ok(d.v, d.a) && ok(d.v, d.b) : ok(d.v, d.o))); if (c.add.length < n) toast(`Parça değiştiği için elle eklediğin ${n - c.add.length} ölçü kaldırıldı.`); }
-const D_on = (p, a, b) => { const x = b[0] - a[0], y = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1))); return Math.hypot(a[0] + x * t - p[0], a[1] + y * t - p[1]) < 0.01; };
-let moveR; function movePaper(id, dx, dy) { const c = cfg(), m = c.mv[id] || [0, 0]; c.mv[id] = [m[0] + dx, m[1] + dy]; if (!moveR) moveR = requestAnimationFrame(() => { moveR = 0; drawPaper(); }); }
-function paperPanel() { if (S.psel) panel({ mini: 1, title: 'Ölçü seçili', x: () => { S.psel = null; drawPaper(); panel(null); }, html: `<p class="note">Yerini değiştirmek için ölçüyü sürükle.</p><div class="acts">${act('dimdel', 'trash', 'Bu ölçüyü sil', 'bad')}${cfg().mv[S.psel] ? act('dimback', 'reset', 'Yerine geri koy') : ''}</div>`, on: paperTool }); else if (!S.pmode) panel(null); }
+function drawPaper() { if (!S.proj) return; const c = cfg(); S.doc = D.compose(S.part, S.model, S.proj, c, MATS[S.part.mat], today()); if (c.rm.length || Object.keys(c.tl).length) c.ks = S.doc.keys; else delete c.ks; paper.set(S.doc, S.psel); if (S.adding?.first) markCurve(); tools(); hint(); }
+/** Parça değişince yerini kaybeden, elle eklenmiş ölçü ve işaretleri kaldırır. Kapalı ya da kesitli görünüştekiler silinmez, yalnızca çizilmez. */
+function dropStale() {
+  if (S.pm === S.model) return; S.pm = S.model; const c = cfg(), T = Object.keys(c.tl);
+  if (c.ks && (T.length || c.rm.length)) { // tolerans ve silinen ölçüler, değişen ölçünün yeni hâline taşınır
+    const now = D.compose(S.part, S.model, S.proj, c, MATS[S.part.mat], today()).keys, bare = L => L.map(k => k.slice(k.indexOf('/') + 1)), to = { ...D.carry(c.ks, now, c.rm), ...D.carry(bare(c.ks), bare(now), T) }, moved = T.filter(k => to[k] && to[k].split('|')[2] !== k.split('|')[2]), lost = T.filter(k => !to[k]);
+    c.tl = Object.fromEntries(T.filter(k => to[k]).map(k => [to[k], c.tl[k]])); c.rm = c.rm.map(k => to[k]).filter(Boolean); const say = [moved.length && `Değeri değişen ölçünün toleransı duruyor (${moved.map(k => c.tl[to[k]]).join(', ')}), kontrol et.`, lost.length && `Yeri kalmayan tolerans kaldırıldı: ${lost.length}.`].filter(Boolean).join(' '); if (say) S.tell = say;
+  }
+  const ok = d => !S.proj[d.v] || S.proj[d.v].hatch || D.attached(S.proj[d.v].vis, d), a = c.add.filter(ok), b = c.sf.filter(ok), n = c.add.length - a.length, m = c.sf.length - b.length;
+  if (n || m) { c.add = a; c.sf = b; S.tell = [`Parça değiştiği için elle eklediğin ${[n && `${n} ölçü`, m && `${m} yüzey işareti`].filter(Boolean).join(' ve ')} kaldırıldı.`, S.tell].filter(Boolean).join(' '); }
+  if (S.tell) { toast(S.tell); S.tell = ''; }
+}
+let moveR; function movePaper(id, dx, dy) {
+  const c = cfg(), q = c.sf.find(z => z.id === id), L = q && S.doc.marks.find(z => z.id === id)?.line;
+  if (L) { const [a, b] = L, w = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / w, (b[1] - a[1]) / w], k = Math.min(w / 2, 1 / S.doc.s), t = Math.max(k, Math.min(w - k, (q.p[0] - a[0]) * u[0] + (q.p[1] - a[1]) * u[1] + (dx * u[0] - dy * u[1]) / S.doc.s)); q.p = [a[0] + u[0] * t, a[1] + u[1] * t]; } // kenarın üstündeki işaret kenar boyunca kayar
+  else { const m = c.mv[id] || [0, 0]; c.mv[id] = [m[0] + dx, m[1] + dy]; }
+  if (!moveR) moveR = requestAnimationFrame(() => { moveR = 0; drawPaper(); });
+}
+const TOLS = { hole: ['H7', 'H8', '±0,1'], shaft: ['h6', 'k6', '±0,1'], slot: ['N9', 'P9', '±0,1'], len: ['±0,05', '±0,1', '±0,2'], rad: ['±0,2', '±0,5'] }, RA = { '0,4': 'İnce taşlama, honlama.', '0,8': 'Taşlama ya da çok ince tornalama.', '1,6': 'İnce tornalama, ince frezeleme, raybalama.', '3,2': 'Normal tornalama ve frezeleme.', '6,3': 'Kaba tornalama ve frezeleme.', '12,5': 'Çok kaba işleme, testere kesimi.' };
+/** Seçili ölçünün altındaki açıklama: yazılan tolerans neye izin veriyor, yazılmadıysa hangisi geçerli */
+function tolNote(d) {
+  const c = cfg(), t = c.tl[d.key], n = d.nom, rad = n.kind === 'r', show = (lo, hi) => { const k = Math.max(...[lo, hi].map(v => (String(Math.round(v * 1e4) / 1e4).split('.')[1] || '').length)); return [lo, hi].map(v => v.toFixed(k).replace('.', ',')); };
+  if (!t) { const g = general(n.val, c.tol, rad); if (!g) return 'Tolerans yazmazsan antetteki genel tolerans geçerli olur.'; const [a, b] = show(n.val - g, n.val + g); return `Yazmazsan antetteki ${esc(c.tol)} geçerli: ${a} ile ${b} mm arası uygun.`; }
+  const L = rad && /^[a-z]/i.test(t) ? null : limits(n.val, t); if (!L) return 'Bunun sınırlarını hesaplayamıyorum. Resme yazdığın gibi konur.'; const [a, b] = show(L.lo, L.hi);
+  const wrong = d.use === 'hole' && L.hole === false ? ` Küçük harf mil içindir; delikte büyük harf yazılır: ${t.toUpperCase()}.` : d.use === 'shaft' && L.hole ? ` Büyük harf delik içindir; milde küçük harf yazılır: ${t.toLowerCase()}.` : ''; return `En az <b>${a}</b>, en çok <b>${b} mm</b>.${wrong || ' ' + meaning(t, d.use === 'slot' ? 'w' : n.kind)}`;
+}
+function setTol(v) { const c = cfg(), t = tidyTol(v), k = S.doc.dims.find(z => z.id === S.psel)?.key; if (!k) return; if (t) c.tl[k] = t; else delete c.tl[k]; mine(); commit(); drawPaper(); paperPanel(); }
+function paperPanel() {
+  const c = cfg(), id = S.psel, q = id && c.sf.find(z => z.id === id), d = id && S.doc.dims.find(z => z.id === id); if (!q && !d) { S.psel = null; if (!S.pmode) panel(null); return; }
+  const x = () => { S.psel = null; drawPaper(); panel(null); paper.rest(); }, back = c.mv[id] ? act('dimback', 'reset', 'Yerine geri koy') : '', tight = h => h.replace('class="row', 'class="row tight');
+  if (q) { const line = !!S.doc.marks.find(z => z.id === id)?.line; panel({ mini: 1, title: 'Yüzey işareti', x, html: tight(seg('ra', 'Ra', q.ra, Object.keys(RA).map(v => [v, v]))) + tight(seg('k', 'Talaş', q.k, [['bar', 'Kaldırılır'], ['any', 'Fark etmez'], ['no', 'Kaldırılmaz']])) + `<p class="note">${q.k === 'no' ? 'Yüzey döküm, dövme ya da çekme hâliyle kalır.' : RA[q.ra] || ''} ${line ? 'Kenar boyunca kaydırabilirsin.' : 'Yerini sürükleyerek değiştir.'}</p><div class="acts">${act('sfmore', '', 'Bir tane daha')}${q.d ? act('sfflip', '', 'Öbür yana al') : ''}${back}${act('dimdel', 'trash', 'Sil', 'bad')}</div>`, input: (k, v) => { q[k] = v; S.sfl = { ra: q.ra, k: q.k }; mine(); commit(); drawPaper(); paperPanel(); }, on: paperTool }); return; }
+  const o = TOLS[d.use], t = c.tl[d.key] || ''; panel({ mini: 1, title: `Ölçü <small>${esc(d.base)}</small>`, x, html: (o ? tight(seg('tl', 'Tolerans', t, [['', 'Yok'], ...o.map(z => [z, z])])) + `<label class="fld row tight" for="f-tl2">Başka tolerans<div class="in"><input class="t" id="f-tl2" data-t="tl" type="text" autocomplete="off" autocapitalize="off" maxlength="20" value="${esc(o.includes(t) ? '' : t)}" placeholder="${{ hole: 'G7 ya da +0,02/0', shaft: 'g6 ya da 0/−0,02', slot: 'JS9 ya da ±0,02' }[d.use] || '±0,02 ya da +0,1/0'}"></div></label><p class="note">${tolNote(d)}</p>` : '<p class="note">Yerini değiştirmek için ölçüyü sürükle.</p>') + `<div class="acts">${back}${act('dimdel', 'trash', 'Bu ölçüyü sil', 'bad')}</div>`, input: (k, v) => { if (k === 'tl') setTol(v); }, on: paperTool });
+}
+/** Yüzey işareti: dokunulan kenara ya da daireye konur ve hemen seçili gelir */
+function addSurf(hit, at) {
+  const c = cfg(), e = hit?.c, v = hit && S.doc.V[hit.v]; if (!hit || !(e.t === 'l' || e.r)) { toast(hit ? 'Bu eğriye işaret konamıyor. Düz bir kenara ya da daireye dokun.' : 'Bir kenara ya da daireye dokun.'); return; }
+  const m = { id: 'yz' + (c.seq = (c.seq || 0) + 1), v: hit.v, ra: '1,6', k: 'bar', ...S.sfl };
+  if (e.t !== 'l') { const o = v.at(e.o); Object.assign(m, { o: e.o, r: e.r, span: D.arcSpan(e) || undefined, ang: Math.atan2(o[1] - at[1], at[0] - o[0]) }); }
+  else { const w = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]), u = [(e.b[0] - e.a[0]) / w, (e.b[1] - e.a[1]) / w], k = Math.min(w / 2, 1 / S.doc.s), x = v.q[0] + (at[0] - v.x) / S.doc.s, y = v.q[3] - (at[1] - v.y) / S.doc.s, t = Math.max(k, Math.min(w - k, (x - e.a[0]) * u[0] + (y - e.a[1]) * u[1])); m.p = [e.a[0] + u[0] * t, e.a[1] + u[1] * t]; m.d = u; m.n = D.openSide(S.model, v, m.p, u); }
+  Object.assign(m, D.settle(S.doc, m)); mine(); c.sf.push(m); S.surf = false; S.psel = m.id; commit(); drawPaper(); paperPanel(); paper.reveal(m.id);
+}
 function paperTool(t) {
-  if (t === 'learn') { openLesson(); return; } const c = cfg(); if (t !== 'dimadd') S.adding = null; if (!['sheet', 'title', 'cut'].includes(t)) S.pmode = null;
+  if (t === 'learn') { openLesson(); return; } const c = cfg(); if (t !== 'dimadd') S.adding = null; if (t !== 'surf') S.surf = false; if (!['sheet', 'title', 'cut'].includes(t)) S.pmode = null;
   if (t === 'pdf') { saveFile(`${S.part.name} teknik resim.pdf`, D.toPDF(S.doc, S.part.name)); return; }
   if (t === 'png') { D.toCanvas(S.doc, document.createElement('canvas'), 200).toBlob(b => saveFile(`${S.part.name} teknik resim.png`, b), 'image/png'); return; }
-  if (t === 'dimadd') { S.adding = S.adding ? null : {}; S.psel = null; S.pmode = null; panel(null); drawPaper(); return; } if (t === 'pfit') { paper.fit(); return; }
-  if (t === 'dimreset') { const b = clone(c); Object.assign(c, { mv: {}, rm: [], add: [] }); S.psel = null; panel(null); commit(); drawPaper(); toast('Ölçüler ilk hâline döndü.', 'Geri al', () => { Object.assign(cfg(), b); commit(); drawPaper(); }); return; }
-  if (t === 'dimdel') { const i = c.add.findIndex(d => d.id === S.psel); if (i >= 0) c.add.splice(i, 1); else c.rm.push(S.psel); S.psel = null; panel(null); commit(); drawPaper(); return; } if (t === 'dimback') { delete c.mv[S.psel]; commit(); drawPaper(); paperPanel(); return; }
+  if (t === 'dimadd') { S.adding = S.adding ? null : {}; S.psel = null; S.pmode = null; panel(null); drawPaper(); return; } if (t === 'surf' || t === 'sfmore') { S.surf = t === 'sfmore' || !S.surf; S.adding = null; S.psel = null; S.pmode = null; panel(null); drawPaper(); paper.rest(); return; } if (t === 'pfit') { paper.fit(); return; }
+  if (t === 'sfflip') { const q = c.sf.find(z => z.id === S.psel); q.n = -q.n; delete c.mv[q.id]; delete q.e; Object.assign(q, D.settle(S.doc, q)); mine(); commit(); drawPaper(); paperPanel(); paper.reveal(q.id); return; }
+  if (t === 'dimreset') { const b = clone(c); Object.assign(c, { mv: Object.fromEntries(Object.entries(c.mv).filter(([k]) => c.sf.some(q => q.id === k))), rm: [], add: [], tl: {} }); S.psel = null; panel(null); commit(); drawPaper(); toast('Ölçüler ilk hâline döndü.', 'Geri al', () => { Object.assign(cfg(), b); commit(); drawPaper(); }); return; }
+  if (t === 'dimdel') { const i = c.add.findIndex(d => d.id === S.psel), j = c.sf.findIndex(d => d.id === S.psel); if (i >= 0) c.add.splice(i, 1); else if (j >= 0) c.sf.splice(j, 1); else { const q = S.doc.dims.find(z => z.id === S.psel); if (q) { c.rm.push(`${q.v}/${q.key}`); delete c.tl[q.key]; } } if (i >= 0 || j >= 0) { delete c.mv[S.psel]; delete c.tl[S.psel]; } S.psel = null; mine(); panel(null); commit(); drawPaper(); paper.rest(); return; } if (t === 'dimback') { delete c.mv[S.psel]; commit(); drawPaper(); paperPanel(); return; }
   if (t === 'hidden') { c.hidden = !c.hidden; commit(); projectPaper(); return; } S.psel = null; if (S.pmode === t) { S.pmode = null; panel(null); tools(); return; } S.pmode = t;
   const close = () => { S.pmode = null; panel(null); tools(); }, set = (k, v, r) => { c[k] = v === 'true' ? true : v === 'false' ? false : v; commit(); if (r) form(); };
   const form = () => { if (t === 'cut') panel({ mini: 1, title: 'Kesit görünüş', x: close, html: seg('cut', 'Kesilen görünüş', c.cut, [['none', 'Yok'], ['front', 'Ön'], ['side', 'Yan']]) + '<p class="note">Parça ortasından kesilmiş gibi çizilir; kesilen yerler taranır, A-A oklarıyla nereden kesildiği gösterilir.</p>', input: (k, v) => { set(k, v, 1); projectPaper(); } });
@@ -406,12 +444,12 @@ function paperTool(t) {
     else panel({ mini: 1, title: 'Antet', x: close, html: `<div class="pair">${txt('by', 'Çizen', c.by, 'Adın')}${txt('no', 'Resim no', c.no)}${txt('tol', 'Genel tolerans', c.tol)}${txt('ra', 'Yüzey', c.ra)}</div><p class="note">Parça adı ve malzeme parçadan gelir. Adı değiştirmek için üstteki ada, malzeme için Parça sekmesinde Bilgi’ye dokun.</p>` });
     $('panel').querySelectorAll('.act.on').forEach(b => b.setAttribute('aria-pressed', true)); }; form(); tools();
 }
-$('panel').addEventListener('change', e => { const k = e.target.dataset.t; if (k && S.mode === 'paper') { cfg()[k] = e.target.value.trim(); mine(); commit(); drawPaper(); } });
+$('panel').addEventListener('change', e => { const k = e.target.dataset.t; if (k === 'tl') { setTol(e.target.value); return; } if (k && S.mode === 'paper') { cfg()[k] = e.target.value.trim(); mine(); commit(); drawPaper(); } });
 function markCurve() { const p = S.adding.first.p, g = document.createElementNS('http://www.w3.org/2000/svg', 'path'); g.setAttribute('d', 'M' + p.map(q => q.join(' ')).join('L')); g.setAttribute('fill', 'none'); g.setAttribute('stroke', '#e8450c'); g.setAttribute('stroke-width', '0.9'); paper.svg.append(g); }
 /** Elle ölçü: daire → çap, çizgi → uzunluk, iki paralel çizgi → aralık */
 function addDim(hit, at) {
   const c = cfg(), a = S.adding, id = 'el' + (c.seq = (c.seq || 0) + 1), v = S.doc.V, push = d => { mine(); c.add.push({ id, ...d }); S.adding = {}; commit(); drawPaper(); };
-  if (hit && hit.c.t !== 'l' && hit.c.r) { const q = hit.c, w = v[hit.v].at(q.o), full = q.t === 'c'; push({ v: hit.v, t: 'lead', o: q.o, r: q.r, L: [(full ? 'Ø' : 'R') + D.num(full ? 2 * q.r : q.r)], ang: Math.atan2(w[1] - at[1], at[0] - w[0]) }); return; }
+  if (hit && hit.c.t !== 'l' && hit.c.r) { const q = hit.c, w = v[hit.v].at(q.o), full = q.t === 'c'; push({ v: hit.v, t: 'lead', o: q.o, r: q.r, span: D.arcSpan(q) || undefined, L: [(full ? 'Ø' : 'R') + D.num(full ? 2 * q.r : q.r)], ang: Math.atan2(w[1] - at[1], at[0] - w[0]) }); return; }
   const line = hit?.c.t === 'l' ? hit : null; if (!a.first) { if (line) { a.first = line; drawPaper(); } else toast(hit ? 'Eğri çizgiler ölçülemiyor. Düz bir çizgi ya da daire seç.' : 'Bir çizgiye ya da daireye dokun.'); return; }
   const f = a.first, A = f.c.a, B = f.c.b, L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], V = v[f.v]; let P = A, Q = B;
   if (line && line.v === f.v && line.c !== f.c) { const n = line.c, w = Math.hypot(n.b[0] - n.a[0], n.b[1] - n.a[1]), cr = Math.abs(u[0] * (n.b[1] - n.a[1]) - u[1] * (n.b[0] - n.a[0])) / w; if (cr > 1e-4) { toast('İki çizgi paralel değil; aradaki ölçü verilemez.'); a.first = null; drawPaper(); return; } const d = (n.a[0] - A[0]) * -u[1] + (n.a[1] - A[1]) * u[0]; if (Math.abs(d) < 1e-3) { toast('Bu iki çizgi aynı hizada.'); return; } P = A; Q = [A[0] - u[1] * d, A[1] + u[0] * d]; at = V.at([(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2]).map((z, i) => z + [u[0], -u[1]][i] * 10); }
@@ -452,7 +490,7 @@ async function openFile(f) {
 }
 addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) openFile(f); });
 function helpDialog() {
-  const G = [['sketch', 'Çizim', 'Sketch', 'Bir düzlemin üstüne yapılan iki boyutlu şekil. Her parça bununla başlar.'], ['extrude', 'Uzat', 'Extrude', 'Şekle kalınlık verir, katı cisim yapar.'], ['cut', 'Kes', 'Cut', 'Şekli parçadan oyup çıkarır.'], ['revolve', 'Döndür', 'Revolve', 'Yarım profili eksen etrafında çevirir. Mil gibi torna parçaları böyle çizilir.'], ['hole', 'Delik', 'Hole Wizard', 'Düz, dişli, imbus başlı ya da havşa başlı delik açar.'], ['fillet', 'Radyüs', 'Fillet', 'Keskin kenarı yuvarlatır.'], ['chamfer', 'Pah', 'Chamfer', 'Keskin kenarı eğik keser. 1×45° gibi yazılır.'], ['shell', 'Kabuk', 'Shell', 'Parçanın içini boşaltır, ince duvar bırakır.'], ['pattern', 'Çoğalt', 'Pattern', 'Deliği ya da çıkıntıyı dairesel veya sıralı çoğaltır.'], ['mirror', 'Aynala', 'Mirror', 'Bir düzleme göre simetriğini ekler.'], ['paper', 'Teknik resim', 'Drawing', 'Parçanın ön, üst ve yan görünüşünü ölçüleriyle kağıda döker.']];
+  const G = [['sketch', 'Çizim', 'Sketch', 'Bir düzlemin üstüne yapılan iki boyutlu şekil. Her parça bununla başlar.'], ['extrude', 'Uzat', 'Extrude', 'Şekle kalınlık verir, katı cisim yapar.'], ['cut', 'Kes', 'Cut', 'Şekli parçadan oyup çıkarır.'], ['revolve', 'Döndür', 'Revolve', 'Yarım profili eksen etrafında çevirir. Mil gibi torna parçaları böyle çizilir.'], ['hole', 'Delik', 'Hole Wizard', 'Düz, dişli, imbus başlı ya da havşa başlı delik açar.'], ['fillet', 'Radyüs', 'Fillet', 'Keskin kenarı yuvarlatır.'], ['chamfer', 'Pah', 'Chamfer', 'Keskin kenarı eğik keser. 1×45° gibi yazılır.'], ['shell', 'Kabuk', 'Shell', 'Parçanın içini boşaltır, ince duvar bırakır.'], ['pattern', 'Çoğalt', 'Pattern', 'Deliği ya da çıkıntıyı dairesel veya sıralı çoğaltır.'], ['mirror', 'Aynala', 'Mirror', 'Bir düzleme göre simetriğini ekler.'], ['paper', 'Teknik resim', 'Drawing', 'Parçanın ön, üst ve yan görünüşünü ölçüleriyle kağıda döker.'], ['dim', 'Tolerans', 'Tolerance', 'Teknik resimde bir ölçüye dokununca yanına ±0,1 ya da H7 gibi tolerans yazılır.'], ['rough', 'Yüzey işareti', 'Surface Finish', 'Bir kenara Ra 1,6 gibi yüzey düzgünlüğü işareti koyar.']];
   dialog('Yardım', `<h3>Ekranda gezinme</h3><p>Bir parmakla sürükle: döndür. İki parmakla: kaydır ve yakınlaştır. Kenara ya da yüzeye dokun: seç. Farede sol tuş döndürür, sağ tuş kaydırır, tekerlek yakınlaştırır. Sağ üstteki küpün bir yüzüne dokunursan parçaya o yönden bakarsın.</p><h3>Araçlar</h3><p class="note">Ortadaki İngilizce ad, aynı komutun SolidWorks’teki adıdır.</p><div class="gloss">${G.map(([i, t, en, s]) => `<div>${icon(i)}<span><b>${t}</b> <i>${en}</i><br>${s}</span></div>`).join('')}</div><h3>Sayı yazma</h3><p>Ölçü kutularına 12,5 gibi sayı ya da 80/2 gibi işlem yazabilirsin.</p><h3>Bu programın sınırları</h3><p>Tek parça tasarlar; montaj, sac metal, mukavemet analizi ve CAM yoktur. Üretime göndereceğin resmin ölçülerini mutlaka kontrol et.</p><h3>Kullanılan açık kaynaklar</h3><p class="note">Katı modelleme: Open CASCADE Technology 7 (LGPL 2.1), replicad-opencascadejs derlemesi. 3B görüntü: three.js (MIT). Teknik resim yazısı: Hershey yazı tipleri, Dr. A. V. Hershey, U.S. National Bureau of Standards.</p>`);
 }
 

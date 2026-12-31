@@ -216,7 +216,8 @@ export function chapters(D) {
       ...at(4, 6, I('h6', `<rect class="band two" x="${h(19.987)}" y="246" width="${h(20) - h(19.987)}" height="46"/>` + tx((h(19.987) + h(20)) / 2, 275, 'Ø20 h6', 'b') + tx((h(19.987) + h(20)) / 2, 312, 'mil', 'n') + tx(h(19.987), 240, '19,987', 's'))),
       ...at(4, 5, I('gecme', `<path class="hatch" d="M252 268h96v20h-96zM252 326h96v-20h-96z"/>${pa('M252 268h96v20h-96zM252 326h96v-20h-96z')}<path class="p1" d="M206 288.500h72v17h-72z"/>${go([222, 338], [258, 338])}`)),
       ...at(6, 7, (() => { const F = front(120, 160, 2.4); return [I('gF', pa(P(F.face) + 'Z')), dh('g60', F.x(0), F.x(60), 190, [160, 160], '60')]; })(), I('gk', `<rect class="card" x="96" y="236" width="208" height="56" rx="2"/>${tx(106, 253, 'Genel tolerans', 's', 'start')}${tx(106, 279, 'ISO 2768-m', 'b', 'start')}`), T('gs', 200, 326, '59,7 ile 60,3 arası uygun', 'n')),
-      ...at(7, 9, ...[['±0,3', 46], ['±0,1', 84], ['±0,05', 138], ['±0,01', 224]].map(([t, H], i) => I('f' + i, `<rect class="${i === 3 ? 'bar hotbar' : 'bar'}" x="${52 + i * 78}" y="${300 - H}" width="56" height="${H}"/>${tx(80 + i * 78, 322, t, 'd')}`)), I('fok', pa('M40 300H366', 't') + tx(40, 58, 'işçilik ve fiyat', 'n', 'start'))),
+      ...at(8, 9, pin(110, 'Ø25 h6'), ...['Yok', 'h6', 'k6', '±0,1'].map((t, i) => I('sec' + i, `<rect class="${i === 1 ? 'band' : 'cell'}" x="${46 + i * 78}" y="196" width="74" height="44" rx="4"/>${tx(83 + i * 78, 224, t, 'b')}`)), T('sinir', 200, 280, 'en az 24,987, en çok 25,000', 'n')),
+      ...at(7, 8, ...[['±0,3', 46], ['±0,1', 84], ['±0,05', 138], ['±0,01', 224]].map(([t, H], i) => I('f' + i, `<rect class="${i === 3 ? 'bar hotbar' : 'bar'}" x="${52 + i * 78}" y="${300 - H}" width="56" height="${H}"/>${tx(80 + i * 78, 322, t, 'd')}`)), I('fok', pa('M40 300H366', 't') + tx(40, 58, 'işçilik ve fiyat', 'n', 'start'))),
     ], steps: [
       { t: 'Hiçbir parça tam tamına 20 milimetre çıkmaz. Biri 19,98 olur, öbürü 20,03. Bu normaldir.' },
       { t: 'Tolerans, kabul edilen farktır. 20 ±0,1 yazıyorsa parça en az 19,9, en çok 20,1 olabilir.', hot: ['bant', 'yazi'] },
@@ -226,6 +227,7 @@ export function chapters(D) {
       { t: 'Kolay kural: büyük harf deliği, küçük harf mili anlatır.', hot: ['H7', 'h6'] },
       { t: 'Yanında tolerans yazmayan ölçü için antete bak. Genel tolerans ISO 2768-m ise 60 ölçüsü 0,3 eksik ya da fazla olabilir.', hot: ['gk'] },
       { t: 'Aralık daraldıkça işçilik uzar, parça pahalanır. Onun için dar tolerans yalnızca gereken yere yazılır.' },
+      { t: 'Bunu kendi parçanda da yapabilirsin. Teknik resim sekmesinde bir ölçüye dokun, toleransını seç.', hot: ['sec1'] },
       { q: '20 ±0,1 yazan yeri ölçtün, 20,15 çıktı. Parça uygun mu?', only: [], show: ['yazi', 'bant', 'eksen', 'm3'], o: [['Evet, fark çok küçük', 0, 'Küçük görünür ama sınır 20,1. 20,15 dışarıda kalır.'], ['Hayır, en çok 20,1 olabilirdi', 1, 'Doğru. Ölçü sınırın dışındaysa parça uygun değildir.'], ['Evet, yuvarlayınca 20 eder', 0, 'Ölçüde yuvarlama yapılmaz, sınıra bakılır.']] },
     ] });
   }
@@ -240,14 +242,19 @@ export function chapters(D) {
       ...at(0, 1, I('b', pa(P(F.face) + 'Z')), I('isa', mark(F.x(9), F.y(15), 'Ra 3,2', 1.25)), nt('yz', 58, 150, 'bu yüzey', [F.x(2.5), F.y(15)], 'middle')),
       ...at(1, 2, I('buyut', (() => { const q = wave(170, 26, 15, 77).map(p => [p[0] * 1.2 - 90, p[1]]); return `<path class="fillp" d="${P(q)}L${n1(q[15][0])} 262L${n1(q[0][0])} 262Z"/>` + pa(P(q), 'v') + pa(`M46 170H352`, 'c') + tx(200, 98, 'yüzeyin çok büyütülmüş hâli', 'n') + tx(200, 300, '1 mikron = 0,001 mm', 'd'); })())),
       ...at(2, 3, prof('r1', 90, 17, 15, 'Ra 6,3', 'kaba', 11), prof('r2', 180, 9, 26, 'Ra 3,2', 'normal', 23), prof('r3', 270, 2.6, 52, 'Ra 0,8', 'ince', 37)),
-      ...at(3, 4, (() => { const B = front(100, 268, 3.2), x = 128, y = 92; return [I('gb', pa(P(B.face) + 'Z')), I('ref', `<path class="gf" d="M${n1(B.x(20) - 8)} 282l8 -13 8 13z"/>` + pa(`M${n1(B.x(20))} 282V296`, 'g') + `<rect class="g" x="${n1(B.x(20) - 12)}" y="296" width="24" height="24"/>` + tx(B.x(20), 314, 'A', 'b')), I('duv', pa(P([[B.x(38), B.y(15)], [B.x(38), B.y(35)]]), 'hotl')), I('kutu', `<rect class="g" x="${x - 74}" y="${y - 18}" width="122" height="34"/>` + pa(`M${x - 40} ${y - 18}v34M${x + 18} ${y - 18}v34`, 'g') + pa(`M${x - 57} ${y - 11}V${y + 9}M${x - 69} ${y + 9}h24`, 'g') + tx(x - 11, y + 6, '0,05', 'b') + tx(x + 33, y + 6, 'A', 'b') + go([x - 11, y + 16], [B.x(38) - 1, B.y(24)], 'g'))]; })()),
-      ...at(4, 9, ...G.map(([t, f], i) => I('g' + i, `<g transform="translate(${78 + (i % 3) * 122} ${108 + (i > 2) * 122})"><rect class="cell" x="-50" y="-44" width="100" height="100" rx="4"/>${f(0)}${tx(0, 43, t, 'n')}</g>`))),
+      ...at(3, 4, ...[['bar', 'talaş', 'kaldırılır'], ['no', 'talaş', 'kaldırılmaz'], ['any', 'fark', 'etmez']].map(([k, a, b], i) => { const x = 62 + i * 126, y = 190; return I('s' + k, pa(`M${x - 32} ${y}H${x + 68}`, 'm') + pa(`M${x} ${y}l-20 -34M${x} ${y}l40 -69h32`, 'g') + (k === 'bar' ? pa(`M${x - 20} ${y - 34}h40`, 'g') : k === 'no' ? ci(x, y - 23, 11.5, 'g') : '') + tx(x + 14, y + 34, a, 'n') + tx(x + 14, y + 54, b, 'n')); })),
+      ...at(4, 5, (() => { const B = front(120, 196, 2.6); return [I('ab', pa(P(B.face) + 'Z')), I('ayri', mark(B.x(5.5), B.y(15), 'Ra 0,8', 1.05)), I('antet', `<rect class="card" x="96" y="244" width="208" height="62" rx="2"/>${tx(108, 263, 'Yüzey', 's', 'start')}${tx(108, 292, 'Ra 3,2 (', 'b', 'start')}${tx(206, 292, ')', 'b', 'start')}` + pa('M186 280l5 11 11 -21', 'g'))]; })()),
+      ...at(5, 6, (() => { const B = front(100, 268, 3.2), x = 128, y = 92; return [I('gb', pa(P(B.face) + 'Z')), I('ref', `<path class="gf" d="M${n1(B.x(20) - 8)} 282l8 -13 8 13z"/>` + pa(`M${n1(B.x(20))} 282V296`, 'g') + `<rect class="g" x="${n1(B.x(20) - 12)}" y="296" width="24" height="24"/>` + tx(B.x(20), 314, 'A', 'b')), I('duv', pa(P([[B.x(38), B.y(15)], [B.x(38), B.y(35)]]), 'hotl')), I('kutu', `<rect class="g" x="${x - 74}" y="${y - 18}" width="122" height="34"/>` + pa(`M${x - 40} ${y - 18}v34M${x + 18} ${y - 18}v34`, 'g') + pa(`M${x - 57} ${y - 11}V${y + 9}M${x - 69} ${y + 9}h24`, 'g') + tx(x - 11, y + 6, '0,05', 'b') + tx(x + 33, y + 6, 'A', 'b') + go([x - 11, y + 16], [B.x(38) - 1, B.y(24)], 'g'))]; })()),
+      ...at(6, 7, ...G.map(([t, f], i) => I('g' + i, `<g transform="translate(${78 + (i % 3) * 122} ${108 + (i > 2) * 122})"><rect class="cell" x="-50" y="-44" width="100" height="100" rx="4"/>${f(0)}${tx(0, 43, t, 'n')}</g>`))),
     ], steps: [
       { t: 'Bu işaret yüzeyin ne kadar düzgün olacağını söyler. Ucu hangi yüzeye değiyorsa onun için geçerlidir.', hot: ['isa'] },
       { t: 'Yüzeye mikroskopla baksan tepeler ve çukurlar görürsün. Ra bunların ortalamasıdır, mikronla ölçülür.' },
       { t: 'Sayı küçüldükçe yüzey düzgünleşir. Ra 6,3 kaba, Ra 3,2 normal, Ra 0,8 ince işlenmiş yüzeydir.' },
+      { t: 'Üçgeni kapalıysa yüzeyden talaş kaldırılacak. Yuvarlak varsa hiç kaldırılmayacak. Açıksa fark etmez.' },
+      { t: 'Antette Ra 3,2 yazıp yanına parantezli işaret konmuşsa: ayrı işareti olmayan bütün yüzeyler Ra 3,2 olacak.', hot: ['antet'] },
       { t: 'Kutulu işaretler şekil ve konum içindir. Bu kutu, okun gösterdiği duvar A yüzeyine 0,05 milimetre içinde dik olacak diyor.', hot: ['kutu', 'duv'] },
       { t: 'En sık göreceklerin bunlar: düzlük, diklik, paralellik, eş eksenlilik, konum ve salgı.' },
+      { t: 'Kendi parçanda denemek için Teknik resim sekmesinde “Yüzey işareti”ne, sonra bir kenara dokun.', only: ['b', 'isa'], hot: ['isa'] },
       { q: 'Hangi yüzey daha düzgündür?', show: ['r1', 'r2', 'r3'], only: [], o: [['Ra 6,3', 0, 'En kaba olan bu. Sayı büyüdükçe yüzey kabalaşır.'], ['Ra 3,2', 0, 'Normal işlenmiş yüzey. Daha düzgünü var.'], ['Ra 0,8', 1, 'Doğru. Sayı ne kadar küçükse yüzey o kadar düzgündür.']] },
     ] });
   }
