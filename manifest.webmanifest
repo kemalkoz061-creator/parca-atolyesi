@@ -2,7 +2,7 @@
  "id": "./",
  "name": "Parça atölyesi",
  "short_name": "Parça atölyesi",
- "description": "Ücretsiz, Türkçe 3B parça çizim programı. Çiz, ölçü ver, teknik resmini al.",
+ "description": "Ücretsiz, Türkçe 3B parça çizim programı. Çiz, ölçü ver, teknik resmini al, okumasını öğren.",
  "lang": "tr",
  "dir": "ltr",
  "start_url": "./",
@@ -13,7 +13,21 @@
  "theme_color": "#26329a",
  "categories": [
   "productivity",
-  "utilities"
+  "utilities",
+  "education"
+ ],
+ "shortcuts": [
+  {
+   "name": "Teknik resim dersi",
+   "url": "./#teknik-resim",
+   "icons": [
+    {
+     "src": "icons/icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  }
  ],
  "icons": [
   {

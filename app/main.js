@@ -28,7 +28,7 @@ const TYPES = {
 const kindOf = f => (f.type === 'extrude' && f.op === 'cut' ? ['Kes', 'Cut', 'cut'] : TYPES[f.type]);
 const PART_TOOLS = [['sketch', 'Çizim', 'sketch'], ['extrude', 'Uzat', 'extrude'], ['cut', 'Kes', 'cut'], ['revolve', 'Döndür', 'revolve'], ['hole', 'Delik', 'hole'], 0, ['fillet', 'Radyüs', 'fillet'], ['chamfer', 'Pah', 'chamfer'], ['shell', 'Kabuk', 'shell'], ['pattern', 'Çoğalt', 'pattern'], ['mirror', 'Aynala', 'mirror'], 0, ['measure', 'Ölç', 'measure'], ['section', 'Kesit', 'section'], ['info', 'Bilgi', 'info']];
 const SKETCH_TOOLS = [['select', 'Seç', 'select'], 0, ['rect', 'Dikdörtgen', 'rect'], ['circle', 'Daire', 'circle'], ['line', 'Çizgi', 'line'], ['arc', 'Yay', 'arc'], ['slot', 'Kanal', 'slot'], ['poly', 'Çokgen', 'poly'], 0, ['dim', 'Ölçü', 'dim'], ['rel', 'İlişki', 'rel'], ['aux', 'Yardımcı', 'aux'], ['del', 'Sil', 'trash']];
-const PAPER_TOOLS = [['pdf', 'PDF indir', 'down'], ['png', 'Resim indir', 'image'], 0, ['cut', 'Kesit', 'section'], ['dimadd', 'Ölçü ekle', 'dim'], ['dimreset', 'Ölçüleri sıfırla', 'reset'], ['hidden', 'Gizli çizgi', 'hidden'], 0, ['sheet', 'Kağıt, ölçek', 'scale'], ['title', 'Antet', 'title'], ['pfit', 'Sığdır', 'fit']];
+const PAPER_TOOLS = [['pdf', 'PDF indir', 'down'], ['png', 'Resim indir', 'image'], 0, ['cut', 'Kesit', 'section'], ['dimadd', 'Ölçü ekle', 'dim'], ['dimreset', 'Ölçüleri sıfırla', 'reset'], ['hidden', 'Gizli çizgi', 'hidden'], 0, ['sheet', 'Kağıt, ölçek', 'scale'], ['title', 'Antet', 'title'], ['pfit', 'Sığdır', 'fit'], 0, ['learn', 'Nasıl okunur?', 'book']];
 const PLANE_TR = { front: 'Ön düzlem', top: 'Üst düzlem', right: 'Sağ düzlem' };
 
 /* ================= durum ================= */
@@ -371,7 +371,7 @@ $('stage').addEventListener('pointerdown', e => { if (!e.target.closest('#side')
 $('undo').onclick = () => travel(-1); $('redo').onclick = () => travel(1); $('name').onclick = () => { if (S.mode === 'sketch') return; rename(S.part.name, v => { mine(); S.part.name = v; commit(); bar(); if (S.mode === 'paper') drawPaper(); }); };
 $('tabPart').innerHTML = icon('part') + 'Parça'; $('tabPaper').innerHTML = icon('paper') + 'Teknik resim'; $('tabPart').onclick = () => { if (S.mode === 'paper') { leavePaper(); layout(); overlay(); selPanel(); } }; $('tabPaper').onclick = () => { if (S.mode !== 'paper') showPaper(); };
 addEventListener('keydown', e => {
-  if ($('dlg').open || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) { if (e.key === 'Escape') document.activeElement.blur(); return; } const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
+  if (lesson?.on) return; if ($('dlg').open || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) { if (e.key === 'Escape') document.activeElement.blur(); return; } const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
   if (c && k === 'z') { e.preventDefault(); travel(e.shiftKey ? 1 : -1); } else if (c && k === 'y') { e.preventDefault(); travel(1); } else if (k === 'escape') { if (S.mode === 'sketch') { if (sketcher.pts.length) { sketcher.pts = []; sketcher.draw(); } else sketcher.setTool('select'); } else if (S.cmd) endCmd(false); else if (S.plane) endPlane(); else { stopMeasure(); select([]); panel(null); tools(); } }
   else if (k === 'enter') { if (S.cmd) S.panel.ok(); else if (S.mode === 'sketch') $('skOk').click(); } else if (k === 'delete' || k === 'backspace') { if (S.mode === 'sketch') sketcher.removeSel(); else if (S.mode === 'paper' && S.psel) paperTool('dimdel'); else if (S.tree && !S.cmd) removeFeature(byId(S.tree)); }
   else if (!c && S.mode === 'sketch') { const t = { l: 'line', r: 'rect', c: 'circle', a: 'arc', d: 'dim', s: 'select' }[k]; if (t) runTool(t); } else if (!c && k === 'f') viewer.fit();
@@ -393,7 +393,7 @@ const D_on = (p, a, b) => { const x = b[0] - a[0], y = b[1] - a[1], t = Math.max
 let moveR; function movePaper(id, dx, dy) { const c = cfg(), m = c.mv[id] || [0, 0]; c.mv[id] = [m[0] + dx, m[1] + dy]; if (!moveR) moveR = requestAnimationFrame(() => { moveR = 0; drawPaper(); }); }
 function paperPanel() { if (S.psel) panel({ mini: 1, title: 'Ölçü seçili', x: () => { S.psel = null; drawPaper(); panel(null); }, html: `<p class="note">Yerini değiştirmek için ölçüyü sürükle.</p><div class="acts">${act('dimdel', 'trash', 'Bu ölçüyü sil', 'bad')}${cfg().mv[S.psel] ? act('dimback', 'reset', 'Yerine geri koy') : ''}</div>`, on: paperTool }); else if (!S.pmode) panel(null); }
 function paperTool(t) {
-  const c = cfg(); if (t !== 'dimadd') S.adding = null; if (!['sheet', 'title', 'cut'].includes(t)) S.pmode = null;
+  if (t === 'learn') { openLesson(); return; } const c = cfg(); if (t !== 'dimadd') S.adding = null; if (!['sheet', 'title', 'cut'].includes(t)) S.pmode = null;
   if (t === 'pdf') { saveFile(`${S.part.name} teknik resim.pdf`, D.toPDF(S.doc, S.part.name)); return; }
   if (t === 'png') { D.toCanvas(S.doc, document.createElement('canvas'), 200).toBlob(b => saveFile(`${S.part.name} teknik resim.png`, b), 'image/png'); return; }
   if (t === 'dimadd') { S.adding = S.adding ? null : {}; S.psel = null; S.pmode = null; panel(null); drawPaper(); return; } if (t === 'pfit') { paper.fit(); return; }
@@ -421,7 +421,7 @@ function addDim(hit, at) {
 
 /* ================= menü ================= */
 const item = (a, ic, t, s) => `<button type="button" data-a="${a}">${icon(ic)}<span><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span></button>`;
-$('menuBtn').onclick = () => { if (S.cmd) return; $('dlg').dataset.v = 'menu'; dialog('Menü', `<div class="menu">${item('new', 'plus', 'Yeni parça', 'Boş sayfayla başla')}${item('parts', 'open', 'Parçalarım', 'Kaydettiğin parçalar')}${item('samples', 'star', 'Örnek parçalar', 'Aç, incele, ölçülerini değiştir')}${item('import', 'file', 'Dosya aç', 'STEP ya da proje dosyası')}${item('export', 'down', 'İndir', 'STEP, STL ya da proje dosyası')}${item('guide', 'steps', 'Adım adım ilk parçam', 'Delikli plaka çizerek öğren')}${item('help', 'help', 'Yardım', 'Hareketler ve terimler')}${ext.menu.map(m => item(m.id, m.icon, m.title, m.note)).join('')}</div>`, { ...Object.fromEntries(ext.menu.map(m => [m.id, () => { closeDialog(); m.run(); }])), new: newPart, parts: partsDialog, samples: samplesDialog, import: () => { closeDialog(); fileIn.click(); }, export: exportDialog, guide: () => { closeDialog(); guide.start(); }, help: helpDialog }); };
+$('menuBtn').onclick = () => { if (S.cmd) return; $('dlg').dataset.v = 'menu'; dialog('Menü', `<div class="menu">${item('new', 'plus', 'Yeni parça', 'Boş sayfayla başla')}${item('parts', 'open', 'Parçalarım', 'Kaydettiğin parçalar')}${item('samples', 'star', 'Örnek parçalar', 'Aç, incele, ölçülerini değiştir')}${item('import', 'file', 'Dosya aç', 'STEP ya da proje dosyası')}${item('export', 'down', 'İndir', 'STEP, STL ya da proje dosyası')}${item('lesson', 'book', 'Teknik resim dersi', 'Nasıl okunur? En baştan, şemalarla')}${item('guide', 'steps', 'Adım adım ilk parçam', 'Delikli plaka çizerek öğren')}${item('help', 'help', 'Yardım', 'Hareketler ve terimler')}${ext.menu.map(m => item(m.id, m.icon, m.title, m.note)).join('')}</div>`, { ...Object.fromEntries(ext.menu.map(m => [m.id, () => { closeDialog(); m.run(); }])), new: newPart, parts: partsDialog, samples: samplesDialog, import: () => { closeDialog(); fileIn.click(); }, export: exportDialog, lesson: () => { closeDialog(); openLesson(); }, guide: () => { closeDialog(); guide.start(); }, help: helpDialog }); };
 function partsDialog() {
   const L = store.list(), when = t => new Date(t).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }); const d = dialog('Parçalarım', L.length ? `<div class="cards">${L.map(p => `<div class="card" data-id="${esc(p.id)}"><button type="button" data-a="go">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : `<span class="ph">${icon('part')}</span>`}<b>${esc(p.name)}</b></button><div class="row2"><small>${when(p.at)}</small><span style="display:flex"><button type="button" data-a="copy" aria-label="${esc(p.name)}: kopyala">${icon('copy')}</button><button type="button" data-a="rm" aria-label="${esc(p.name)}: sil">${icon('trash')}</button></span></div></div>`).join('')}</div><p class="note">${store.cloud ? 'Parçalar Claude hesabına kaydedilir; telefonda ve bilgisayarda aynı listeyi görürsün.' : 'Parçalar yalnızca bu cihazda duruyor. Uygulamayı ya da tarayıcı verisini silersen onlar da gider; arada bir yedek al.'}</p><div class="acts">${act('backup', 'down', 'Hepsini yedekle')}${act('restore', 'open', 'Yedek aç')}</div>` : `<p class="note">Henüz kaydedilmiş parçan yok. Çizdiğin parçalar kendiliğinden buraya kaydedilir.</p><div class="acts">${act('restore', 'open', 'Yedek aç')}</div>`, {
     backup: () => { closeDialog(); backup(); }, restore: () => { closeDialog(); fileIn.click(); },
@@ -456,24 +456,33 @@ function helpDialog() {
   dialog('Yardım', `<h3>Ekranda gezinme</h3><p>Bir parmakla sürükle: döndür. İki parmakla: kaydır ve yakınlaştır. Kenara ya da yüzeye dokun: seç. Farede sol tuş döndürür, sağ tuş kaydırır, tekerlek yakınlaştırır. Sağ üstteki küpün bir yüzüne dokunursan parçaya o yönden bakarsın.</p><h3>Araçlar</h3><p class="note">Ortadaki İngilizce ad, aynı komutun SolidWorks’teki adıdır.</p><div class="gloss">${G.map(([i, t, en, s]) => `<div>${icon(i)}<span><b>${t}</b> <i>${en}</i><br>${s}</span></div>`).join('')}</div><h3>Sayı yazma</h3><p>Ölçü kutularına 12,5 gibi sayı ya da 80/2 gibi işlem yazabilirsin.</p><h3>Bu programın sınırları</h3><p>Tek parça tasarlar; montaj, sac metal, mukavemet analizi ve CAM yoktur. Üretime göndereceğin resmin ölçülerini mutlaka kontrol et.</p><h3>Kullanılan açık kaynaklar</h3><p class="note">Katı modelleme: Open CASCADE Technology 7 (LGPL 2.1), replicad-opencascadejs derlemesi. 3B görüntü: three.js (MIT). Teknik resim yazısı: Hershey yazı tipleri, Dr. A. V. Hershey, U.S. National Bureau of Standards.</p>`);
 }
 
+/* ================= teknik resim dersi ================= */
+let lesson; const LESSON = '#teknik-resim';
+/** Ders dosyaları ancak ders açılınca yüklenir */
+async function openLesson(at) {
+  if (lesson?.on) return; saveNow(); try { if (!lesson) { const { Lesson } = await import('./lesson.js'); lesson = new Lesson({ paper: () => { hideHello(); showPaper(); }, guide: () => { hideHello(); guide.start(); } }); } await lesson.open(at); } catch (e) { console.error(e); toast('Ders açılamadı. İnternet bağlantını kontrol edip tekrar dene.'); }
+}
+addEventListener('hashchange', () => { if (location.hash === LESSON) openLesson(); });
+
 /* ================= açılış ================= */
 function hideHello() { if ($('hello').hidden && !viewer.inset.b) return; $('hello').hidden = true; viewer.inset = { l: 0, r: 0, t: 0, b: 0 }; if (S.mode === 'part' && !S.plane) viewer.fit(); }
 guide = new Guide({ S, sketcher, el: $('coach'), icon, changed: () => { tools(); hint(); }, startNew: () => { hideHello(); return open({ name: nextName('Delikli plaka') }); }, seenAll: () => { store.seen = 1; } });
 function hello() {
-  const h = $('hello'); h.hidden = false; h.innerHTML = `<h2>Kendi parçanı çiz</h2><p>Bu bir örnek: flanş. Parmağınla çevir, üstüne dokun, ölçülerini değiştir. Hazır olunca kendi parçana başla.</p><div class="acts">${act('guide', 'steps', 'Adım adım göster', 'main')}${act('new', 'plus', 'Boş parça')}${act('x', '', 'Örneği incele')}</div>`;
+  const h = $('hello'); h.hidden = false; h.innerHTML = `<h2>Kendi parçanı çiz</h2><p>Bu bir örnek: flanş. Parmağınla çevir, üstüne dokun, ölçülerini değiştir. Hazır olunca kendi parçana başla.</p><div class="acts">${act('guide', 'steps', 'Adım adım göster', 'main')}${act('new', 'plus', 'Boş parça')}${act('x', '', 'Örneği incele')}${act('lesson', 'book', 'Teknik resim dersi')}</div>`;
   viewer.inset = { l: 0, r: 0, t: 56, b: h.offsetHeight + 16 + ($('load').hidden ? 0 : $('load').offsetHeight) }; viewer.fit(false, [40, 28]); // kart açıkken parça üstte kalsın
-  h.onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; hideHello(); store.seen = 1; if (a === 'guide') guide.start(); if (a === 'new') newPart(); };
+  h.onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; if (a === 'lesson') { openLesson(); return; } hideHello(); store.seen = 1; if (a === 'guide') guide.start(); if (a === 'new') newPart(); };
 }
 const ink = () => viewer.setInk(matchMedia('(prefers-color-scheme:dark)').matches && document.documentElement.dataset.theme !== 'light' || document.documentElement.dataset.theme === 'dark' ? '#0b0c0e' : '#1a1d22');
 async function boot(hot) {
   ink(); const was = hot?.part || (store.last && store.get(store.last));
   if (!was) fetch(new URL('./first.json', import.meta.url)).then(r => r.json()).then(m => { if (!S.model && !S.ready) { for (const [k, T] of [['pos', Float32Array], ['nor', Float32Array], ['idx', Uint32Array], ['line', Float32Array]]) m[k] = T.from(m[k]); S.model = m; viewer.setModel(m); viewer.fit(false, [40, 28]); tools(); } }).catch(() => {});
   if (was) open(was, { own: hot?.part ? hot.part.own : true }).then(() => { if (hot?.part) resume(hot); }); else { open(fresh(SAMPLES[0]), { own: false }); if (!store.seen) hello(); } store.connect();
+  if (hot?.lesson || location.hash === LESSON) openLesson(hot?.lesson);
 }
 /** Sayfanın yeni sürümü yayınlanınca açık çizim, açık komut ya da teknik resim kaldığı yerden sürsün */
 async function resume(h) {
   const f = (h.sk || h.cmd)?.f, g = f && byId(f.id); if (h.paper) showPaper(); else if (h.cmd && (h.cmd.isNew || g)) begin(f, h.cmd.isNew);
   else if (h.sk?.isNew) enterSketch(f, true); else if (h.sk && g) { await enterSketch(g, false); if (S.sk) { S.sk.f.plane = f.plane; for (const q of ['n', 'p', 'e', 'k', 'g']) sketcher.sk[q] = f.sk[q]; sketcher.changed(); } }
 }
-window.claude?.hot?.snapshot(() => ({ part: S.part, paper: S.mode === 'paper', sk: S.mode === 'sketch' && S.sk ? { f: { ...S.sk.f, sk: sketcher.sk }, isNew: S.sk.isNew } : null, cmd: S.cmd ? { f: S.cmd.f, isNew: S.cmd.isNew } : null })); if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.claude?.hot?.data ?? {});
-Object.assign(globalThis, { __pa: { S, viewer, sketcher, engine, store, paper, runTool, guide } }); // hata ayıklama için
+window.claude?.hot?.snapshot(() => ({ lesson: lesson?.state, part: S.part, paper: S.mode === 'paper', sk: S.mode === 'sketch' && S.sk ? { f: { ...S.sk.f, sk: sketcher.sk }, isNew: S.sk.isNew } : null, cmd: S.cmd ? { f: S.cmd.f, isNew: S.cmd.isNew } : null })); if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.claude?.hot?.data ?? {});
+Object.assign(globalThis, { __pa: { S, viewer, sketcher, engine, store, paper, runTool, guide, get lesson() { return lesson; } } }); // hata ayıklama için

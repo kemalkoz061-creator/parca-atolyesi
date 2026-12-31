@@ -159,6 +159,10 @@ export function compose(part, m, proj, cfg, mat, today) {
 
   /* ölçüler */
   const dims = [...autoDims({ part, m, R, V, uv, s, cut, rings, S, B }), ...cfg.add.filter(d => V[d.v])].filter(d => !cfg.rm.includes(d.id)), hot = [];
+  for (const d of dims) { // uzatma çizgisi boşluktan değil, ölçülen köşeden başlar
+    if (d.t !== 'lin' || !'lrbt'.includes(d.side) || d.inside !== undefined) continue; const i = 'bt'.includes(d.side) ? 0 : 1, j = 1 - i, z = 'lb'.includes(d.side) ? 1 : -1, E = ends(V[d.v].c.vis);
+    for (const k of ['a', 'b']) { const on = E.filter(p => eq(p[i], d[k][i], 0.01)).map(p => p[j] * z); if (on.length) { const q = [...d[k]]; q[j] = Math.min(...on) * z; d[k] = q; } }
+  }
   layout(dims, V, s); if (cut) for (const d of dims) { if (d.v === 'top' && cut === 'front' && 'lr'.includes(d.side)) d.avoid = V.top.at([0, -proj.front.cutAt[2]])[1]; if (d.v === 'front' && cut === 'side' && 'tb'.includes(d.side)) d.avoid = V.front.at([proj.side.cutAt[0], 0])[0]; }
   for (const d of dims) hot.push(drawDim(d, V[d.v], s, { pen, text }, cfg.mv[d.id] || [0, 0]));
 
@@ -230,12 +234,14 @@ function autoDims({ part, m, R, V, uv, s, cut, rings, S, B }) {
   /* kademeler: eksenlere dik düz yüzeylerin konumları, görünen çizgi hangi görünüşteyse orada */
   const halves = R.filter(g => g.hole && !g.full && g.turn > 0.45 && g.turn < 0.55), ofSlot = q => halves.some(g => Math.abs(dot(g.d, q.n)) < 1e-4 && eq(Math.abs(dot(sub(g.p, q.p), q.n)), g.r, 0.01)); // kanal yanakları ayrıca ölçülür
   const level = i => uniq(m.faces.filter(q => q.k === 'plane' && !ofSlot(q) && Math.abs(Math.abs(q.n[i]) - 1) < 1e-6 && q.area * s * s > 2).map(q => q.p[i])).filter(v => v > B[0][i] + 1e-3 && v < B[1][i] - 1e-3);
+  /* ölçü, basamağın dışarı açıldığı kenara konur; yoksa uzatma çizgisi parçanın içinden geçer */
+  const near = (v, i, at, sides) => { const E = ends(V[v].c.vis), q = V[v].q, far = z => at.reduce((a, t) => a + Math.min(...E.filter(p => eq(p[i], t, 0.01)).map(p => Math.abs(p[1 - i] - q[z === 'l' ? 0 : z === 'r' ? 1 : z === 'b' ? 2 : 3])), 1e3), 0); return far(sides[1]) < far(sides[0]) - 0.5 / s ? sides[1] : sides[0]; };
   const chain = (v, side, i, at, lo, hi, tag) => { const base = side === 'l' ? V[v].q[0] : side === 'r' ? V[v].q[1] : side === 't' ? V[v].q[3] : V[v].q[2], P = t => (i ? [base, t] : [t, base]), all = [lo, ...at]; const total = [...all, hi]; let k = total.length - 1; for (let n = 0; n + 1 < total.length; n++) if (n < k - 1 || total.length === 2) lin(v, side, P(total[n]), P(total[n + 1]), `${tag}${n}`); };
-  const lvX = level(0), inF = lvX.filter(x => visLine('front', 0, x)); if (inF.length && inF.length < 9) chain('front', 'b', 0, inF, f[0], f[1], 'kadX');
+  const lvX = level(0), inF = lvX.filter(x => visLine('front', 0, x)); if (inF.length && inF.length < 9) chain('front', near('front', 0, inF, ['b', 't']), 0, inF, f[0], f[1], 'kadX');
   const restX = lvX.filter(x => !inF.includes(x) && visLine('top', 0, x)); if (restX.length && restX.length < 7) chain('top', 'b', 0, restX, B[0][0], B[1][0], 'kadXu');
-  const lvY = level(1), inY = lvY.filter(y => visLine('front', 1, y)); if (inY.length && inY.length < 9) chain('front', has(1) ? 'l' : 'r', 1, inY, f[2], f[3], 'kadY');
-  const restY = lvY.filter(y => !inY.includes(y) && visLine('side', 1, y)); if (restY.length && restY.length < 7) chain('side', 'r', 1, restY, f[2], f[3], 'kadYs');
-  const lvZ = level(2), inZ = lvZ.filter(z => visLine('top', 2, z)); if (inZ.length && inZ.length < 7) chain('top', 'r', 1, inZ.map(z => -z).sort((a, b) => a - b), -B[1][2], -B[0][2], 'kadZ');
+  const lvY = level(1), inY = lvY.filter(y => visLine('front', 1, y)); if (inY.length && inY.length < 9) chain('front', has(1) ? 'l' : near('front', 1, inY, ['r', 'l']), 1, inY, f[2], f[3], 'kadY');
+  const restY = lvY.filter(y => !inY.includes(y) && visLine('side', 1, y)); if (restY.length && restY.length < 7) chain('side', near('side', 1, restY, ['r', 'l']), 1, restY, f[2], f[3], 'kadYs');
+  const lvZ = level(2), inZ = lvZ.filter(z => visLine('top', 2, z)); if (inZ.length && inZ.length < 7) { const at = inZ.map(z => -z).sort((a, b) => a - b); chain('top', near('top', 1, at, ['r', 'l']), 1, at, -B[1][2], -B[0][2], 'kadZ'); }
   const restZ = lvZ.filter(z => !inZ.includes(z) && visLine('side', 2, z)); if (restZ.length && restZ.length < 7) chain('side', 'b', 0, restZ, B[0][2], B[1][2], 'kadZs');
 
   /* kesitte görünen iç çaplar */
@@ -288,6 +294,9 @@ function autoDims({ part, m, R, V, uv, s, cut, rings, S, B }) {
   }
   return D;
 }
+
+/** Görünen çizgilerin uç noktaları (dairede dört uç) */
+const ends = L => L.flatMap(c => (c.t === 'l' ? [c.a, c.b] : c.t === 'a' ? [c.a, c.b] : c.r ? [[c.o[0] - c.r, c.o[1]], [c.o[0] + c.r, c.o[1]], [c.o[0], c.o[1] - c.r], [c.o[0], c.o[1] + c.r]] : c.a ? [c.a, c.b] : []));
 
 /** ab doğru parçası l'yi kesiyor mu */
 function cross(a, b, l) { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return o(a, b, l[0]) * o(a, b, l[1]) < 0 && o(l[0], l[1], a) * o(l[0], l[1], b) < 0; }

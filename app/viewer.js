@@ -40,6 +40,9 @@ function lineMesh(segs, color, width, bias = 1) {
 const segments = (line, list) => { const s = []; for (const e of list) for (let i = e.start; i + 1 < e.start + e.count; i++) for (let q = 0; q < 6; q++) s.push(line[3 * i + q]); return new Float32Array(s); };
 const polySegs = lines => { const s = []; for (const l of lines) for (let i = 0; i + 1 < l.length; i++) s.push(...l[i], ...l[i + 1]); return new Float32Array(s); };
 
+/** Çokgeni (varsa iç boşluklarıyla) üçgenlere böler; sıra numaraları [dış, ...iç] noktalarına göredir */
+export const triangulate = (outer, holes) => THREE.ShapeUtils.triangulateShape(outer.map(p => new THREE.Vector2(...p)), holes.map(l => l.map(p => new THREE.Vector2(...p))));
+
 export class Viewer {
   constructor(canvas, cube, api) {
     Object.assign(this, { canvas, cube, api, yaw: NAMED.iso[0], pitch: NAMED.iso[1], t: [0, 0, 0], s: 4, inset: { l: 0, r: 0, t: 0, b: 0 }, sel: [], hov: null, ptr: new Map(), lock: false, style: 'edges' });

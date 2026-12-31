@@ -34,6 +34,8 @@ function heldBy(chain) {
   }
   return keep;
 }
+/** Görüntü ağının inceliği (ders dosyası üretilirken kabalaştırılır) */
+export const fine = { lin: 0.0006, ang: 0.18 };
 function mesh(shape, lin, ang) { T(new oc.BRepMesh_IncrementalMesh_2(shape, lin, false, ang, false)); meshed.push(shape); }
 class Err extends Error {}
 const fail = m => { throw new Err(m); };
@@ -554,7 +556,7 @@ function explain(e) {
 /* ---------- ekrana verilecek model ---------- */
 function model(cur) {
   const { shape, faces } = cur, B = bbox(shape), size = len(sub(B[1], B[0]));
-  mesh(shape, Math.max(0.002, size * 0.0006), 0.18);
+  mesh(shape, Math.max(0.002, size * fine.lin), fine.ang);
   cur.edges = cur.edges || edgeTable(faces);
   const pos = [], nor = [], idx = [], F = [], tris = [];
   faces.forEach((f, i) => {

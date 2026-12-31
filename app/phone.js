@@ -8,7 +8,7 @@ const installed = navigator.standalone === true || ['standalone', 'fullscreen', 
 
 /* ---------- kaldığı yerden sürme: telefon arka plandaki uygulamayı kapatınca yarım çizim kaybolmasın ---------- */
 const OPEN = 'parca-atolyesi/open'; let snap;
-const keep = () => { try { const s = snap?.(); if (s?.part && (s.part.own || s.sk || s.cmd)) localStorage.setItem(OPEN, JSON.stringify({ at: Date.now(), ...s })); else localStorage.removeItem(OPEN); } catch { /* yer yoksa son kayıt açılır */ } };
+const keep = () => { try { const s = snap?.(); if (s?.part && (s.part.own || s.sk || s.cmd || s.lesson)) localStorage.setItem(OPEN, JSON.stringify({ at: Date.now(), ...s })); else localStorage.removeItem(OPEN); } catch { /* yer yoksa son kayıt açılır */ } };
 const back = () => { try { const s = JSON.parse(localStorage.getItem(OPEN)); localStorage.removeItem(OPEN); return s && Date.now() - s.at < 3 * 864e5 ? s : {}; } catch { return {}; } };
 window.claude = { hot: { snapshot: f => { snap = f; }, ready: go => go(back()) } };
 addEventListener('visibilitychange', () => { if (document.hidden) keep(); }); addEventListener('pagehide', keep);
@@ -40,12 +40,19 @@ ext.save = async (name, data) => {
 let ask = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; if ($('dlg').open && $('dlg').dataset.v === 'kur') install(); });
 addEventListener('appinstalled', () => { ask = null; closeDialog(); toast('Kuruldu. Ana ekrandaki simgesinden açabilirsin.'); });
-const IOS = [['share', 'Safari’de <b>Paylaş</b>’a dokun. Göremiyorsan önce adres çubuğundaki sayfa menüsüne dokun, Paylaş onun içinde.'], ['down', 'Listeyi aşağı kaydır, <b>Ana Ekrana Ekle</b>’yi seç.'], ['check', '<b>Ekle</b>’ye dokun. <b>Web Uygulaması Olarak Aç</b> yazıyorsa açık kalsın.'], ['phone', 'Ana ekrandaki simgesinden aç. İlk açılışta internetin açık olsun, sonra internetsiz de çalışır.']];
-const AND = [['menu', 'Chrome’da sağ üstteki üç noktaya dokun.'], ['down', '<b>Ana ekrana ekle</b> ya da <b>Uygulamayı yükle</b>’yi seç.'], ['phone', '<b>Yükle</b>’ye dokun, sonra ana ekrandaki simgesinden aç.']];
-const PC = [['menu', 'Chrome ya da Edge’de aç.'], ['down', 'Adres çubuğunun sağındaki yükleme simgesine tıkla.'], ['check', '<b>Yükle</b>’yi seç.']];
+// iPhone'da Paylaş'ın yeri değişiyor: Chrome'da adresin yanında, Safari 27'de üç çizginin, 26'da üç noktanın içinde, eskilerde alt çubukta
+const SF = /CriOS|FxiOS|EdgiOS/.test(ua) ? 0 : +(ua.match(/Version\/(\d+)/) || [])[1] || 0;
+/** Tarayıcının kendi çubuğunun küçük resmi; dokunulacak yer turuncu halkalı */
+const SHARE = (x, y) => `<path d="M${x - 5} ${y - 1}h-3v11h16v-11h-3M${x} ${y + 5}v-14M${x - 4} ${y - 5}l4-4 4 4"/>`, ring = (x, y) => `<circle class="hot" cx="${x}" cy="${y}" r="17"/>`, txt = (x, y, t) => `<text x="${x}" y="${y}">${t}</text>`, tabs = (x, y) => `<path d="M${x - 7} ${y - 7}h10v10h-10zM${x - 3} ${y + 3}v4h10v-10h-4"/>`, more = (x, y) => [-6, 0, 6].map(d => `<circle class="dot" cx="${x + d}" cy="${y}" r="1.8"/>`).join('');
+const bar = body => `<svg class="where" viewBox="0 0 300 52" role="img" aria-label="Dokunacağın yer">${body}</svg>`, pill = (x, w) => `<rect class="bg" x="${x}" y="6" width="${w}" height="40" rx="20"/>`;
+const PIC = SF === 0 ? bar(pill(6, 288) + SHARE(32, 27) + ring(32, 26) + txt(150, 31, 'adres') + more(268, 26)) : SF >= 27 ? bar(pill(4, 40) + '<path d="M28 18l-8 8 8 8"/>' + pill(54, 192) + '<path d="M70 20h16M70 26h16M70 32h10"/>' + ring(78, 26) + txt(160, 31, 'adres') + '<path d="M232 21a7 7 0 1 0 1 7M233 17v5h-5"/>' + pill(256, 40) + tabs(276, 26)) : SF >= 26 ? bar(pill(4, 40) + '<path d="M28 18l-8 8 8 8"/>' + pill(54, 192) + txt(150, 31, 'adres') + pill(256, 40) + more(276, 26) + ring(276, 26)) : bar(pill(4, 292) + '<path d="M34 18l-8 8 8 8M88 18l8 8-8 8"/>' + SHARE(150, 27) + ring(150, 26) + '<path d="M204 18v16c4-2 8-2 10 0 2-2 6-2 10 0V18c-4-2-8-2-10 0-2-2-6-2-10 0zM214 18v16"/>' + tabs(268, 26));
+const IOS = [(SF === 0 ? 'Yukarıdaki adresin yanında <b>Paylaş</b> simgesi var, ona dokun.' : SF >= 27 ? 'Ekranın en altında, adresin solundaki <b>üç çizgiye</b> dokun. Açılan menüden <b>Paylaş</b>’ı seç.' : SF >= 26 ? 'Adresin yanındaki <b>üç noktaya</b> dokun, <b>Paylaş</b>’ı seç.' : 'Ekranın altındaki <b>Paylaş</b> simgesine dokun.') + PIC,
+  SF >= 27 ? 'Sağdaki yuvarlak <b>aşağı oka</b> dokun, <b>Ana Ekrana Ekle</b>’yi seç.' : 'Listeyi aşağı kaydır, <b>Ana Ekrana Ekle</b>’yi seç.', '<b>Ekle</b>’ye dokun. <b>Web Uygulaması Olarak Aç</b> yazıyorsa açık kalsın.', 'Ana ekrandaki simgesinden aç. İlk açılışta internetin açık olsun, sonra internetsiz de çalışır.'];
+const AND = ['Chrome’da sağ üstteki <b>üç noktaya</b> dokun.', '<b>Ana ekrana ekle</b> ya da <b>Uygulamayı yükle</b>’yi seç.', '<b>Yükle</b>’ye dokun, sonra ana ekrandaki simgesinden aç.'];
+const PC = ['Chrome ya da Edge’de aç.', 'Adres çubuğunun sağındaki yükleme simgesine tıkla.', '<b>Yükle</b>’yi seç.'];
 function install() {
   const steps = iPhone ? IOS : android ? AND : PC, where = touch ? 'Telefona' : 'Bilgisayara';
-  const d = dialog(`${where} kur`, `<p>Program kendi simgesiyle açılsın, tam ekran ve internetsiz çalışsın.</p>${ask ? `<div class="acts">${act('ok', 'phone', `${where} kur`, 'main')}${act('_x', '', 'Önce burada dene')}</div>` : `<ol class="how">${steps.map(([i, t]) => `<li>${icon(i)}<span>${t}</span></li>`).join('')}</ol><div class="acts">${act('_x', '', 'Önce burada dene')}</div>`}`, {
+  const d = dialog(`${where} kur`, `<p>Program kendi simgesiyle açılsın, tam ekran ve internetsiz çalışsın.</p>${ask ? `<div class="acts">${act('ok', 'phone', `${where} kur`, 'main')}${act('_x', '', 'Önce burada dene')}</div>` : `<p>Bunu ${iPhone ? 'telefonun' : 'tarayıcının'} kendi menüsünden yapıyorsun:</p><ol class="how">${steps.map(t => `<li>${t}</li>`).join('')}</ol><div class="acts">${act('_x', '', 'Kapat, önce burada dene')}</div>`}`, {
     ok: async () => { const a = ask; ask = null; closeDialog(); a?.prompt(); } });
   d.dataset.v = 'kur'; d.tabIndex = -1; d.focus(); // kendiliğinden açılınca kapatma düğmesi çerçeveli görünmesin
 }
@@ -60,8 +67,9 @@ if ('serviceWorker' in navigator && isSecureContext) {
   const start = async () => {
     try {
       const had = !!navigator.serviceWorker.controller, reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
-      const watch = w => w?.addEventListener('statechange', () => { if (w.state === 'activated' && !had && installed) toast('Hazır. Artık internetsiz de açılır.'); if (w.state === 'installed' && had) toast('Yeni sürüm indi. Uygulamayı kapatıp açınca gelir.'); });
-      watch(reg.installing); reg.addEventListener('updatefound', () => watch(reg.installing));
+      const fresh = w => toast('Yeni sürüm indi.', 'Şimdi geç', () => { navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); w.postMessage('gec'); }); // düğmeye basılmazsa bir sonraki açılışta gelir
+      const watch = w => w?.addEventListener('statechange', () => { if (w.state === 'activated' && !had && installed) toast('Hazır. Artık internetsiz de açılır.'); if (w.state === 'installed' && had) fresh(w); });
+      if (reg.waiting && had) fresh(reg.waiting); watch(reg.installing); reg.addEventListener('updatefound', () => watch(reg.installing)); // sürüm, motor yüklenirken inmiş olabilir
     } catch (e) { console.warn('İnternetsiz çalışma kurulamadı', e); }
   };
   const t = setInterval(() => { if ($('load').hidden) { clearInterval(t); start(); } }, 400); // motor indikten sonra: aynı dosya iki kez inmesin
