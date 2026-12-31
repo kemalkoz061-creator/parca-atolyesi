@@ -1,0 +1,22 @@
+PARÇA ATÖLYESİ, TELEFONA KURULAN SÜRÜM
+======================================
+
+Bu klasör hazır bir internet uygulamasıdır; derlemeye gerek yoktur.
+
+Yayınlama
+  Klasörün içindekileri olduğu gibi https ile açılan herhangi bir internet adresine koyun.
+  Alt klasör de olur (örneğin GitHub Pages: https://ad.github.io/parca-atolyesi/).
+
+Telefona kurma
+  iPhone : Adresi Safari'de açın, Paylaş > Ana Ekrana Ekle > Ekle.
+  Android: Adresi Chrome'da açın, "Telefona kur" düğmesine dokunun.
+  İlk açılışta internet gerekir, sonra internetsiz çalışır.
+
+Güncelleme
+  Yeni sürümün dosyalarını aynı adrese koyun. Telefonlar bir sonraki açılışta kendiliğinden indirir.
+
+Parçalar
+  Çizilen parçalar yalnızca telefonun içinde durur, hiçbir yere gönderilmez.
+  Yedek: Menü > Parçalarım > Hepsini yedekle.
+
+Açık kaynak lisansları: lib/LICENSES.txt ve fonts/OFL.txt
