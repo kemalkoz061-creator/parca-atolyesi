@@ -42,7 +42,7 @@ export class Lesson {
   }
   close() {
     if (!this.on) return; this.pause(); cancelAnimationFrame(this.raf); this.ro?.disconnect(); const v = this.view; if (v) { cancelAnimationFrame(v.raf); v.render = v.invalidate = () => {}; try { v.R.dispose(); v.R.forceContextLoss(); } catch { /* zaten kapandı */ } this.view = null; } // sırada bekleyen çizim kapanan ekrana gitmesin
-    this.el.hidden = true; this.el.innerHTML = ''; this.built = null; for (const e of this.rest) e.inert = false; if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch { /* çerçeve izin vermezse sorun değil */ } this.from?.focus?.({ preventScroll: true });
+    this.el.hidden = true; this.el.innerHTML = ''; this.built = null; for (const e of this.rest) e.inert = false; if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch { /* çerçeve izin vermezse sorun değil */ } this.from?.focus?.({ preventScroll: true }); this.api.closed?.();
   }
   keep() { try { localStorage.setItem(KEY, JSON.stringify({ c: this.c, s: this.ch.drill ? 0 : this.s, done: this.done, stat: this.stat })); } catch { /* yalnızca bu oturumda hatırlanır */ } }
 

@@ -26,3 +26,7 @@ export const thumb = (items, vb = '0 0 120 100') => `<svg viewBox="${vb}" aria-h
 
 /** Parça noktasını (mm) verilen duruşa göre tahtaya düşürür */
 export const cast = (p, o) => { const a = o.yaw * RAD, b = o.pitch * RAD, n = [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)], r = [Math.cos(a), 0, -Math.sin(a)], u = [n[1] * r[2] - n[2] * r[1], n[2] * r[0] - n[0] * r[2], n[0] * r[1] - n[1] * r[0]], d = p.map((v, i) => v - o.t[i]), dot = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; return [o.x + dot(d, r) * o.s, o.y - dot(d, u) * o.s]; };
+/** Birinci açı (Avrupa) ve üçüncü açı (Amerika) izdüşüm işareti */
+export const cone = (x, y, first, s = 1) => { const c = first ? x + 74 * s : x + 16 * s, t = first ? x : x + 46 * s; return pa(P([[t, y - 8 * s], [t + 38 * s, y - 16 * s], [t + 38 * s, y + 16 * s], [t, y + 8 * s]]) + 'Z') + ci(c, y, 16 * s) + ci(c, y, 8 * s) + pa(P([[t - 5 * s, y], [t + 43 * s, y]]) + P([[c - 21 * s, y], [c + 21 * s, y]]) + P([[c, y - 21 * s], [c, y + 21 * s]]), 'c'); };
+/** Sembol çizimleri: düz gömme, havşa, derinlik */
+export const sym = { bore: (x, y, s = 1, k = 'g') => pa(P([[x, y - 9 * s], [x, y], [x + 15 * s, y], [x + 15 * s, y - 9 * s]]), k), sink: (x, y, s = 1, k = 'g') => pa(P([[x, y - 11 * s], [x + 8 * s, y], [x + 16 * s, y - 11 * s]]), k), deep: (x, y, s = 1, k = 'g') => pa(P([[x, y - 12 * s], [x + 14 * s, y - 12 * s]]) + P([[x + 7 * s, y - 12 * s], [x + 7 * s, y - 4 * s]]), k) + tip(x + 7 * s, y + 1, 90, 7 * s) };

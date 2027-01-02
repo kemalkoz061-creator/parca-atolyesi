@@ -12,6 +12,7 @@ import { findRegions, toPolygon, inside, curvesOf } from './profile.js';
 import { PLANES, frameOn, shifted, to2, to3, sub, dot, cross, len, mul, unit } from './geom.js';
 import { SAMPLES, fresh } from './samples.js';
 import { Guide } from './guide.js';
+import { Home } from './home.js';
 import { $, esc, icon, fmt, parse, num, seg, pick, chk, act, txt, setPath, toast, dialog, closeDialog, saveFile, ext } from './ui.js';
 
 /* ================= sabitler ================= */
@@ -35,9 +36,9 @@ const PLANE_TR = { front: 'Ön düzlem', top: 'Üst düzlem', right: 'Sağ düzl
 /* ================= durum ================= */
 const S = { part: null, model: null, frames: {}, status: new Map(), mode: 'part', cmd: null, sk: null, sel: [], tree: null, hist: [], hi: -1, sec: null, measure: null, after: null, plane: false };
 const clone = o => JSON.parse(JSON.stringify(o)), feats = () => S.part.features, byId = id => feats().find(f => f.id === id);
-let guide;
+let guide, home;
 
-const store = new Store({ change: () => { if ($('dlg').open && $('dlg').dataset.v === 'parts') partsDialog(); }, notice: m => toast(m) });
+const store = new Store({ change: () => { if ($('dlg').open && $('dlg').dataset.v === 'parts') partsDialog(); if (home?.on && !home.el.querySelector('input')?.value) { const y = home.el.scrollTop; home.render(); home.el.scrollTop = y; } }, notice: m => toast(m) });
 const engine = new Engine({
   progress: p => { $('load').style.setProperty('--p', p); }, ready: () => { if (!viewer) return; $('load').hidden = true; S.ready = true; },
   failed: m => { console.error(m); if (!S.ready) { $('load').hidden = false; $('loadTxt').textContent = 'Modelleme motoru yüklenemedi. İnternet bağlantını kontrol edip sayfayı yenile.'; } else toast('Hesaplama yarıda kaldı. Son işlemi geri almayı dene.'); },
@@ -62,16 +63,16 @@ function saveNow() { clearTimeout(saveT); if (!S.part?.own) return; let t = ''; 
 addEventListener('pagehide', saveNow); addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
 async function open(part, { own = true, fit = true } = {}) {
-  if (S.part) saveNow(); hideHello(); leavePaper(); if (S.sk) endSketch(false); S.cmd = null; viewer.setBase(null); S.sec = null; viewer.cut(null); S.measure = null; S.plane = false; viewer.showPlanes(false);
+  if (S.part) saveNow(); home?.hide(); leavePaper(); if (S.sk) endSketch(false); S.cmd = null; viewer.setBase(null); S.sec = null; viewer.cut(null); S.measure = null; S.plane = false; viewer.showPlanes(false);
   S.part = { id: part.id || uid(), name: part.name || 'Yeni parça', mat: MATS[part.mat] ? part.mat : 'steel', n: part.n || 1, features: part.features || [], own }; if (part.paper) S.part.paper = part.paper;
   S.hist = [snap()]; S.hi = 0; S.sel = []; S.tree = null; if (own) store.last = S.part.id; viewer.fitted = false;
   for (const f of feats()) if (f.type === 'import') { const t = await store.getBlob(f.blob); if (t) await engine.call('blob', { id: f.blob, data: new TextEncoder().encode(t) }); }
   viewer.setColor(MATS[S.part.mat].col); layout(); await refresh(); if (fit) viewer.fit(false, [40, 28]);
 }
-const newPart = () => { closeDialog(); hideHello(); open({ name: nextName('Yeni parça') }).then(() => startPlane()); };
+const newPart = () => { closeDialog(); open({ name: nextName('Yeni parça') }).then(() => startPlane()); };
 const nextName = b => { const have = new Set(store.list().map(p => p.name)); if (!have.has(b)) return b; for (let i = 2; ; i++) if (!have.has(`${b} ${i}`)) return `${b} ${i}`; };
 /** Örnek parça değiştirilmeye başlanınca kullanıcının kendi parçası olur */
-function mine() { if (!S.part.own) { S.part.own = true; S.part.id = uid(); S.part.name = nextName(S.part.name); store.last = S.part.id; } hideHello(); }
+function mine() { if (!S.part.own) { S.part.own = true; S.part.id = uid(); S.part.name = nextName(S.part.name); store.last = S.part.id; } }
 const nid = () => 'f' + S.part.n++, autoName = (t, f) => { const b = f ? kindOf(f)[0] : TYPES[t][0], k = feats().filter(x => x.name.replace(/ \d+$/, '') === b).length + 1; return `${b} ${k}`; };
 
 /* ================= hesaplatma ================= */
@@ -87,12 +88,12 @@ async function refresh(list = active()) {
 /* ================= genel görünüm ================= */
 function layout() { $('app').dataset.mode = S.mode; const k = S.mode === 'sketch'; $('sk').hidden = !k; $('skOk').hidden = $('skNo').hidden = !k; $('menuBtn').hidden = k; $('tabs').hidden = k || !!S.cmd || S.plane; $('paper').hidden = S.mode !== 'paper'; $('left').classList.toggle('cmd', !!S.cmd || k); bar(); tools(); side(); hint(); tree(); }
 function bar() {
-  $('name').firstElementChild.textContent = S.mode === 'sketch' ? S.sk.f.name : S.part?.name || ''; const k = S.mode === 'sketch';
+  const k = S.mode === 'sketch', H = !!home?.on; $('name').firstElementChild.textContent = H ? 'Parça atölyesi' : k ? S.sk.f.name : S.part?.name || ''; $('homeBtn').hidden = H || k; $('undo').hidden = $('redo').hidden = H;
   $('undo').disabled = k ? !sketcher.canUndo() : !!S.cmd || S.hi <= 0; $('redo').disabled = k ? !sketcher.canRedo() : !!S.cmd || S.hi >= S.hist.length - 1;
 }
 function tools() {
   const T = S.mode === 'sketch' ? SKETCH_TOOLS : S.mode === 'paper' ? PAPER_TOOLS : PART_TOOLS, el = $('tools'), cfg = S.part?.paper;
-  const on = id => (S.mode === 'sketch' ? sketcher.tool === id : S.mode === 'paper' ? (id === 'cut' && cfg?.cut !== 'none') || (id === 'dimadd' && S.adding) || (id === 'surf' && S.surf) || (id === 'hidden' && cfg?.hidden) || S.pmode === id : (id === 'section' && S.sec) || (id === 'measure' && S.measure));
+  const on = id => (S.mode === 'sketch' ? sketcher.tool === id : S.mode === 'paper' ? (id === 'cut' && (cfg?.cut || 'none') !== 'none') || (id === 'dimadd' && S.adding) || (id === 'surf' && S.surf) || (id === 'hidden' && cfg?.hidden) || S.pmode === id : (id === 'section' && S.sec) || (id === 'measure' && S.measure));
   const off = id => (S.mode === 'part' ? !S.model && ['hole', 'fillet', 'chamfer', 'shell', 'pattern', 'mirror', 'measure', 'section', 'info'].includes(id) : S.mode === 'sketch' && ['aux', 'del'].includes(id) && !sketcher.sel?.length);
   if (el.dataset.m !== S.mode) { el.dataset.m = S.mode; el.innerHTML = T.map(t => (t ? `<button type="button" data-t="${t[0]}">${icon(t[2])}${t[1]}</button>` : '<hr>')).join(''); el.scrollLeft = 0; }
   for (const b of el.querySelectorAll('button')) { b.setAttribute('aria-pressed', !!on(b.dataset.t)); b.disabled = off(b.dataset.t); b.classList.toggle('next', guide?.target === b.dataset.t); }
@@ -360,7 +361,7 @@ function infoPanel() {
 /* ================= araç düğmeleri ================= */
 function runTool(t) {
   if (S.mode === 'sketch') { if (t === 'aux') sketcher.toggleAux(); else if (t === 'del') sketcher.removeSel(); else { sketcher.setTool(sketcher.tool === t && t !== 'select' ? 'select' : t); sketchPanel(); } return; } if (S.mode === 'paper') { paperTool(t); return; }
-  if (S.plane && t !== 'sketch') endPlane(); if (S.cmd) return; hideHello();
+  if (S.plane && t !== 'sketch') endPlane(); if (S.cmd) return;
   if (t === 'measure') { const on = !S.measure; stopMeasure(); select([]); S.measure = on ? [] : null; if (on) measurePanel(); else panel(null); tools(); return; }
   if (t === 'section') { const had = S.sec; stopMeasure(); select([]); if (had && !had.panel) S.sec = had; else if (had) { S.sec = null; viewer.cut(null); panel(null); tools(); return; } S.sec = S.sec || { axis: 'z', at: 0.5 }; setSection(); sectionPanel(); tools(); return; }
   if (t === 'info') { stopMeasure(); select([]); infoPanel(); tools(); return; } if (S.measure || S.info || S.sec?.panel) { stopMeasure(); panel(null); }
@@ -382,7 +383,7 @@ addEventListener('keydown', e => {
 /** Resmin ayarları. Hep aynı nesne döner; yoksa açık kalan panel eski kopyayı değiştirir. */
 const cfg = () => { const p = S.part.paper ||= {}, d = D.paperDefaults(); for (const k in d) if (p[k] === undefined) p[k] = d[k]; return p; }, today = () => new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 async function showPaper() {
-  if (S.cmd) return; if (!S.model) { toast('Teknik resim için önce bir parça oluştur.'); return; } stopMeasure(); S.choose = null; select([]); if (S.plane) endPlane(); panel(null); S.mode = 'paper'; S.adding = null; S.surf = false; S.psel = null; S.pmode = null; hideHello(); layout(); panel(null); $('tabPart').setAttribute('aria-selected', false); $('tabPaper').setAttribute('aria-selected', true); await projectPaper(); guide?.check();
+  if (S.cmd) return; if (!S.model) { toast('Teknik resim için önce bir parça oluştur.'); return; } stopMeasure(); S.choose = null; select([]); if (S.plane) endPlane(); panel(null); S.mode = 'paper'; S.adding = null; S.surf = false; S.psel = null; S.pmode = null; home.hide(); layout(); panel(null); $('tabPart').setAttribute('aria-selected', false); $('tabPaper').setAttribute('aria-selected', true); await projectPaper(); guide?.check();
 }
 function leavePaper() { if (S.mode !== 'paper') return; S.mode = 'part'; S.adding = null; S.surf = false; S.pmode = null; panel(null); $('tabPart').setAttribute('aria-selected', true); $('tabPaper').setAttribute('aria-selected', false); }
 async function projectPaper() {
@@ -459,20 +460,20 @@ function addDim(hit, at) {
 
 /* ================= menü ================= */
 const item = (a, ic, t, s) => `<button type="button" data-a="${a}">${icon(ic)}<span><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span></button>`;
-$('menuBtn').onclick = () => { if (S.cmd) return; $('dlg').dataset.v = 'menu'; dialog('Menü', `<div class="menu">${item('new', 'plus', 'Yeni parça', 'Boş sayfayla başla')}${item('parts', 'open', 'Parçalarım', 'Kaydettiğin parçalar')}${item('samples', 'star', 'Örnek parçalar', 'Aç, incele, ölçülerini değiştir')}${item('import', 'file', 'Dosya aç', 'STEP ya da proje dosyası')}${item('export', 'down', 'İndir', 'STEP, STL ya da proje dosyası')}${item('lesson', 'book', 'Teknik resim dersi', 'Nasıl okunur? En baştan, şemalarla')}${item('guide', 'steps', 'Adım adım ilk parçam', 'Delikli plaka çizerek öğren')}${item('help', 'help', 'Yardım', 'Hareketler ve terimler')}${ext.menu.map(m => item(m.id, m.icon, m.title, m.note)).join('')}</div>`, { ...Object.fromEntries(ext.menu.map(m => [m.id, () => { closeDialog(); m.run(); }])), new: newPart, parts: partsDialog, samples: samplesDialog, import: () => { closeDialog(); fileIn.click(); }, export: exportDialog, lesson: () => { closeDialog(); openLesson(); }, guide: () => { closeDialog(); guide.start(); }, help: helpDialog }); };
+$('menuBtn').onclick = () => { if (S.cmd) return; dialog('Menü', `<div class="menu">${home.on ? '' : item('home', 'home', 'Giriş sayfası', 'Ansiklopedi, ders, parçaların')}${item('new', 'plus', 'Yeni parça', 'Boş sayfayla başla')}${item('parts', 'open', 'Parçalarım', 'Kaydettiğin parçalar')}${item('samples', 'star', 'Örnek parçalar', 'Aç, incele, ölçülerini değiştir')}${item('import', 'file', 'Dosya aç', 'STEP ya da proje dosyası')}${item('export', 'down', 'İndir', 'STEP, STL ya da proje dosyası')}${item('lesson', 'book', 'Teknik resim dersi', 'Nasıl okunur? En baştan, şemalarla')}${item('guide', 'steps', 'Adım adım ilk parçam', 'Delikli plaka çizerek öğren')}${item('help', 'help', 'Yardım', 'Hareketler ve terimler')}${ext.menu.map(m => item(m.id, m.icon, m.title, m.note)).join('')}</div>`, { ...Object.fromEntries(ext.menu.map(m => [m.id, () => { closeDialog(); m.run(); }])), home: () => { closeDialog(); goHome(); }, new: newPart, parts: partsDialog, samples: samplesDialog, import: () => { closeDialog(); fileIn.click(); }, export: exportDialog, lesson: () => { closeDialog(); openLesson(); }, guide: () => { closeDialog(); guide.start(); }, help: helpDialog }); };
 function partsDialog() {
   const L = store.list(), when = t => new Date(t).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }); const d = dialog('Parçalarım', L.length ? `<div class="cards">${L.map(p => `<div class="card" data-id="${esc(p.id)}"><button type="button" data-a="go">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : `<span class="ph">${icon('part')}</span>`}<b>${esc(p.name)}</b></button><div class="row2"><small>${when(p.at)}</small><span style="display:flex"><button type="button" data-a="copy" aria-label="${esc(p.name)}: kopyala">${icon('copy')}</button><button type="button" data-a="rm" aria-label="${esc(p.name)}: sil">${icon('trash')}</button></span></div></div>`).join('')}</div><p class="note">${store.cloud ? 'Parçalar Claude hesabına kaydedilir; telefonda ve bilgisayarda aynı listeyi görürsün.' : 'Parçalar yalnızca bu cihazda duruyor. Uygulamayı ya da tarayıcı verisini silersen onlar da gider; arada bir yedek al.'}</p><div class="acts">${act('backup', 'down', 'Hepsini yedekle')}${act('restore', 'open', 'Yedek aç')}</div>` : `<p class="note">Henüz kaydedilmiş parçan yok. Çizdiğin parçalar kendiliğinden buraya kaydedilir.</p><div class="acts">${act('restore', 'open', 'Yedek aç')}</div>`, {
     backup: () => { closeDialog(); backup(); }, restore: () => { closeDialog(); fileIn.click(); },
     go: b => { saveNow(); const p = store.get(b.closest('.card').dataset.id); closeDialog(); if (p) open(p); }, copy: b => { const p = store.get(b.closest('.card').dataset.id), id = uid(); store.save({ ...p, id, name: nextName(p.name + ' kopya') }, store.d.parts[p.id].thumb); store.last = S.part.id; partsDialog(); },
     rm: b => { const c = b.closest('.card'), id = c.dataset.id; if (b.dataset.sure) { store.remove(id); if (S.part.id === id) { S.part.own = false; open(fresh(SAMPLES[0]), { own: false }); } partsDialog(); } else { b.dataset.sure = 1; b.innerHTML = 'Sil?'; b.style.color = 'var(--err)'; b.style.fontWeight = 700; } } }); d.dataset.v = 'parts';
 }
-$('dlg').addEventListener('close', () => { $('dlg').dataset.v = ''; });
+$('dlg').addEventListener('close', () => { if (!$('dlg').open) $('dlg').dataset.v = ''; }); // kapanıp hemen başka pencere açıldıysa onun adı silinmesin
 /** Bütün parçaları tek dosyaya yazar; “Dosya aç” ya da “Yedek aç” ile başka cihazda geri yüklenir */
 async function backup() {
   saveNow(); const L = [], blobs = {}; for (const q of store.list()) { const { id, ...part } = store.get(q.id); L.push({ id, at: q.at, thumb: q.thumb, part }); for (const f of part.features) if (f.type === 'import' && !blobs[f.blob]) blobs[f.blob] = await store.getBlob(f.blob); }
   saveFile(`Parça yedeği ${new Date().toLocaleDateString('tr-TR')}.json`, JSON.stringify({ parcaAtolyesi: 1, yedek: L, blobs }));
 }
-function samplesDialog() { dialog('Örnek parçalar', `<div class="menu">${SAMPLES.map(s => item(s.id, s.id === 'mil' ? 'revolve' : s.id === 'kutu' ? 'shell' : s.id === 'somun' ? 'poly' : s.id === 'braket' ? 'part' : 'pattern', s.name, s.note)).join('')}</div>`, Object.fromEntries(SAMPLES.map(s => [s.id, () => { closeDialog(); hideHello(); saveNow(); open(fresh(s), { own: false }); }]))); }
+function samplesDialog() { dialog('Örnek parçalar', `<div class="menu">${SAMPLES.map(s => item(s.id, s.id === 'mil' ? 'revolve' : s.id === 'kutu' ? 'shell' : s.id === 'somun' ? 'poly' : s.id === 'braket' ? 'part' : 'pattern', s.name, s.note)).join('')}</div>`, Object.fromEntries(SAMPLES.map(s => [s.id, () => { closeDialog(); open(fresh(s), { own: false }); }]))); }
 function exportDialog() {
   const no = !S.model; dialog('İndir', no ? '<p>İndirilecek bir parça yok. Önce bir parça oluştur.</p>' : `<div class="menu">${item('step', 'file', 'STEP dosyası', 'SolidWorks, FreeCAD, Fusion ve CAM programlarında açılır')}${item('stl', 'part', 'STL dosyası', '3B yazıcı için')}${item('pdf', 'paper', 'Teknik resim (PDF)', 'Teknik resim sekmesinden indirilir')}${item('json', 'down', 'Proje dosyası', 'Bu programda yeniden açıp düzenlemek için')}</div>`, {
     step: async () => { closeDialog(); const d = await engine.call('step').catch(() => null); d ? saveFile(`${S.part.name}.step`, d) : toast('STEP dosyası hazırlanamadı.'); }, stl: async () => { closeDialog(); const d = await engine.call('stl').catch(() => null); d ? saveFile(`${S.part.name}.stl`, d) : toast('STL dosyası hazırlanamadı.'); },
@@ -484,7 +485,7 @@ async function openFile(f) {
   try {
     const t = await f.text(), name = f.name.replace(/\.[^.]+$/, ''); saveNow();
     if (/\.json$/i.test(f.name)) { const p = JSON.parse(t); if (!p.parcaAtolyesi || !Array.isArray(p.yedek || p.features)) throw 0; for (const [k, v] of Object.entries(p.blobs || {})) if (typeof v === 'string') await store.putBlob(k, v);
-      if (p.yedek) { const n = store.restore(p.yedek); hideHello(); toast(n ? `${n} parça geri yüklendi.` : 'Yedekteki parçalar zaten burada.', 'Göster', partsDialog); return; } await open({ name: String(p.name || name), mat: p.mat, n: +p.n || 100, features: p.features, paper: p.paper }); saveNow(); return; }
+      if (p.yedek) { const n = store.restore(p.yedek); if (home.on) home.render(); toast(n ? `${n} parça geri yüklendi.` : 'Yedekteki parçalar zaten burada.', 'Göster', partsDialog); return; } await open({ name: String(p.name || name), mat: p.mat, n: +p.n || 100, features: p.features, paper: p.paper }); saveNow(); return; }
     if (!t.startsWith('ISO-10303')) throw 0; const id = uid(); await store.putBlob(id, t); await open({ name, n: 2, features: [{ id: 'f1', type: 'import', name: f.name, blob: id }] }); saveNow(); if (!S.model) toast('Bu STEP dosyasında katı parça bulunamadı.');
   } catch { toast('Bu dosya açılamadı. STEP (.step, .stp) ya da bu programın proje dosyasını seç.'); }
 }
@@ -498,23 +499,22 @@ function helpDialog() {
 let lesson; const LESSON = '#teknik-resim';
 /** Ders dosyaları ancak ders açılınca yüklenir */
 async function openLesson(at) {
-  if (lesson?.on) return; saveNow(); try { if (!lesson) { const { Lesson } = await import('./lesson.js'); lesson = new Lesson({ paper: () => { hideHello(); showPaper(); }, guide: () => { hideHello(); guide.start(); } }); } await lesson.open(at); } catch (e) { console.error(e); toast('Ders açılamadı. İnternet bağlantını kontrol edip tekrar dene.'); }
+  if (lesson?.on) return; saveNow(); try { if (!lesson) { const { Lesson } = await import('./lesson.js'); lesson = new Lesson({ paper: () => showPaper(), guide: () => { home.hide(); guide.start(); }, closed: () => { if (home.on) home.render(); } }); } await lesson.open(at); } catch (e) { console.error(e); toast('Ders açılamadı. İnternet bağlantını kontrol edip tekrar dene.'); }
 }
 addEventListener('hashchange', () => { if (location.hash === LESSON) openLesson(); });
 
 /* ================= açılış ================= */
-function hideHello() { if ($('hello').hidden && !viewer.inset.b) return; $('hello').hidden = true; viewer.inset = { l: 0, r: 0, t: 0, b: 0 }; if (S.mode === 'part' && !S.plane) viewer.fit(); }
-guide = new Guide({ S, sketcher, el: $('coach'), icon, changed: () => { tools(); hint(); }, startNew: () => { hideHello(); return open({ name: nextName('Delikli plaka') }); }, seenAll: () => { store.seen = 1; } });
-function hello() {
-  const h = $('hello'); h.hidden = false; h.innerHTML = `<h2>Kendi parçanı çiz</h2><p>Bu bir örnek: flanş. Parmağınla çevir, üstüne dokun, ölçülerini değiştir. Hazır olunca kendi parçana başla.</p><div class="acts">${act('guide', 'steps', 'Adım adım göster', 'main')}${act('new', 'plus', 'Boş parça')}${act('x', '', 'Örneği incele')}${act('lesson', 'book', 'Teknik resim dersi')}</div>`;
-  viewer.inset = { l: 0, r: 0, t: 56, b: h.offsetHeight + 16 + ($('load').hidden ? 0 : $('load').offsetHeight) }; viewer.fit(false, [40, 28]); // kart açıkken parça üstte kalsın
-  h.onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; if (a === 'lesson') { openLesson(); return; } hideHello(); store.seen = 1; if (a === 'guide') guide.start(); if (a === 'new') newPart(); };
-}
+home = new Home({ store, item, changed: () => layout(), fresh: newPart, file: () => fileIn.click(), parts: partsDialog, guide: () => { home.hide(); guide.start(); }, lesson: openLesson,
+  open: id => { const p = store.get(id); if (S.part?.id === id && S.part.own) { home.hide(); if (S.mode === 'paper') { leavePaper(); layout(); } } else if (p) open(p); }, sample: async (s, paper) => { await open(fresh(s), { own: false }); if (paper) showPaper(); } });
+function goHome() { if (S.cmd || S.mode === 'sketch') { toast('Önce açık işlemi bitir ya da vazgeç.'); return; } if (S.plane) endPlane(); stopMeasure(); closeTree(); saveNow(); home.show(); }
+$('homeBtn').onclick = goHome;
+guide = new Guide({ S, sketcher, el: $('coach'), icon, changed: () => { tools(); hint(); }, startNew: () => { return open({ name: nextName('Delikli plaka') }); }, seenAll: () => { store.seen = 1; } });
 const ink = () => viewer.setInk(matchMedia('(prefers-color-scheme:dark)').matches && document.documentElement.dataset.theme !== 'light' || document.documentElement.dataset.theme === 'dark' ? '#0b0c0e' : '#1a1d22');
 async function boot(hot) {
   ink(); const was = hot?.part || (store.last && store.get(store.last));
   if (!was) fetch(new URL('./first.json', import.meta.url)).then(r => r.json()).then(m => { if (!S.model && !S.ready) { for (const [k, T] of [['pos', Float32Array], ['nor', Float32Array], ['idx', Uint32Array], ['line', Float32Array]]) m[k] = T.from(m[k]); S.model = m; viewer.setModel(m); viewer.fit(false, [40, 28]); tools(); } }).catch(() => {});
-  if (was) open(was, { own: hot?.part ? hot.part.own : true }).then(() => { if (hot?.part) resume(hot); }); else { open(fresh(SAMPLES[0]), { own: false }); if (!store.seen) hello(); } store.connect();
+  if (was) open(was, { own: hot?.part ? hot.part.own : true }).then(() => { if (hot?.part) resume(hot); }); else open(fresh(SAMPLES[0]), { own: false });
+  if (!hot?.part || hot.home || (hot.cold && !hot.sk && !hot.cmd)) home.show(); store.connect(); // açılışta giriş sayfası; yarım kalmış çizim varsa doğrudan ona dönülür
   if (hot?.lesson || location.hash === LESSON) openLesson(hot?.lesson);
 }
 /** Sayfanın yeni sürümü yayınlanınca açık çizim, açık komut ya da teknik resim kaldığı yerden sürsün */
@@ -522,5 +522,5 @@ async function resume(h) {
   const f = (h.sk || h.cmd)?.f, g = f && byId(f.id); if (h.paper) showPaper(); else if (h.cmd && (h.cmd.isNew || g)) begin(f, h.cmd.isNew);
   else if (h.sk?.isNew) enterSketch(f, true); else if (h.sk && g) { await enterSketch(g, false); if (S.sk) { S.sk.f.plane = f.plane; for (const q of ['n', 'p', 'e', 'k', 'g']) sketcher.sk[q] = f.sk[q]; sketcher.changed(); } }
 }
-window.claude?.hot?.snapshot(() => ({ lesson: lesson?.state, part: S.part, paper: S.mode === 'paper', sk: S.mode === 'sketch' && S.sk ? { f: { ...S.sk.f, sk: sketcher.sk }, isNew: S.sk.isNew } : null, cmd: S.cmd ? { f: S.cmd.f, isNew: S.cmd.isNew } : null })); if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.claude?.hot?.data ?? {});
-Object.assign(globalThis, { __pa: { S, viewer, sketcher, engine, store, paper, runTool, guide, get lesson() { return lesson; } } }); // hata ayıklama için
+window.claude?.hot?.snapshot(() => ({ lesson: lesson?.state, home: home.on, part: S.part, paper: S.mode === 'paper', sk: S.mode === 'sketch' && S.sk ? { f: { ...S.sk.f, sk: sketcher.sk }, isNew: S.sk.isNew } : null, cmd: S.cmd ? { f: S.cmd.f, isNew: S.cmd.isNew } : null })); if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.claude?.hot?.data ?? {});
+Object.assign(globalThis, { __pa: { S, viewer, sketcher, engine, store, paper, runTool, guide, home, get lesson() { return lesson; } } }); // hata ayıklama için

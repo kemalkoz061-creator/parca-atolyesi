@@ -2,7 +2,7 @@
 // Şemalar 400 × 380 birimlik bir tahtaya çizilir. Her çizim öğesi hangi adımda gelip hangi adımda gideceğini bilir:
 //   at(gelir, gider, ...öğeler). Adımlar: t metin, hot vurgulanan öğeler, f üç boyutlu parçanın duruşu, cam yakınlaşma, q soru.
 
-import { RAD, n1, P, I, pa, L, ci, tx, T, tip, go, dh, dv, ld, nt, ring, at, back, thumb, cast } from './sema.js';
+import { RAD, n1, P, I, pa, L, ci, tx, T, tip, go, dh, dv, ld, nt, ring, at, back, thumb, cast, cone, sym } from './sema.js';
 import { solid, mesh, faces, picture, view, drawing } from './solid.js';
 import { triangulate } from './viewer.js';
 
@@ -29,11 +29,6 @@ const pic = o => {
   const F = [['p2', [[38, 23, 11], [60, 23, 11], [60, 23, 29], [38, 23, 29]]], ['p1', [[38, 23, 11], [60, 23, 11], [60, 35, 11], [38, 35, 11]]], ['p2', [[38, 35, 0], [60, 35, 0], [60, 35, 11], [38, 35, 11]]], ['p3', [[38, 15, 0], [38, 35, 0], [38, 35, 11], [38, 23, 11], [38, 23, 29], [38, 35, 29], [38, 35, 40], [38, 15, 40]]], ['p2', [[38, 35, 29], [60, 35, 29], [60, 35, 40], [38, 35, 40]]], ['p2', [[0, 15, 0], [38, 15, 0], [38, 15, 40], [0, 15, 40]]], ['p4', Array.from({ length: 28 }, (_, i) => [19 + 6 * Math.cos(i * Math.PI / 14), 15, 20 + 6 * Math.sin(i * Math.PI / 14)])], ['p3', [[0, 0, 0], [0, 15, 0], [0, 15, 40], [0, 0, 40]]], ['p1', [[0, 0, 40], [60, 0, 40], [60, 35, 40], [38, 35, 40], [38, 15, 40], [0, 15, 40]]]];
   return F.map(([k, q]) => `<path class="${k}" d="${P(q.map(p => cast(p, { ...ISO, ...o })))}Z"/>`).join('');
 };
-/** Birinci açı (Avrupa) ve üçüncü açı (Amerika) izdüşüm işareti */
-const cone = (x, y, first, s = 1) => { const c = first ? x + 74 * s : x + 16 * s, t = first ? x : x + 46 * s; return pa(P([[t, y - 8 * s], [t + 38 * s, y - 16 * s], [t + 38 * s, y + 16 * s], [t, y + 8 * s]]) + 'Z') + ci(c, y, 16 * s) + ci(c, y, 8 * s) + pa(P([[t - 5 * s, y], [t + 43 * s, y]]) + P([[c - 21 * s, y], [c + 21 * s, y]]) + P([[c, y - 21 * s], [c, y + 21 * s]]), 'c'); };
-/** Sembol çizimleri: düz gömme, havşa, derinlik */
-const sym = { bore: (x, y, s = 1, k = 'g') => pa(P([[x, y - 9 * s], [x, y], [x + 15 * s, y], [x + 15 * s, y - 9 * s]]), k), sink: (x, y, s = 1, k = 'g') => pa(P([[x, y - 11 * s], [x + 8 * s, y], [x + 16 * s, y - 11 * s]]), k), deep: (x, y, s = 1, k = 'g') => pa(P([[x, y - 12 * s], [x + 14 * s, y - 12 * s]]) + P([[x + 7 * s, y - 12 * s], [x + 7 * s, y - 4 * s]]), k) + tip(x + 7 * s, y + 1, 90, 7 * s) };
-
 /* ================= bölümler ================= */
 export function chapters(D) {
   const C = [], PAINT = ['on', 'ust', 'sol'].map(k => [D.yuz[k], COL[k], 0.62]);

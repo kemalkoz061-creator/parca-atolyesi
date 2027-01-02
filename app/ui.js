@@ -36,7 +36,7 @@ export function toast(msg, label, fn) {
 
 /* ---------- pencere ---------- */
 export function dialog(title, html, on = {}) {
-  const d = $('dlg'); d.innerHTML = `<div><header><h2>${esc(title)}</h2><button type="button" data-a="_x" aria-label="Kapat">${icon('close')}</button></header>${html}</div>`;
+  const d = $('dlg'); d.dataset.v = ''; d.innerHTML = `<div><header><h2>${esc(title)}</h2><button type="button" data-a="_x" aria-label="Kapat">${icon('close')}</button></header>${html}</div>`;
   d.onclick = e => { if (e.target === d) { d.close(); return; } const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a; if (a === '_x') { d.close(); return; } on[a]?.(b, d); };
   d.oninput = e => on.input?.(e.target, d); d.onchange = e => on.change?.(e.target, d); d.onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); e.stopPropagation(); if (on.enter) on.enter(d); else e.target.blur(); } };
   if (!d.open) d.showModal(); return d;

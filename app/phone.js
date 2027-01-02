@@ -7,9 +7,9 @@ const iPhone = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel'
 const installed = navigator.standalone === true || ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(m => matchMedia(`(display-mode:${m})`).matches);
 
 /* ---------- kaldığı yerden sürme: telefon arka plandaki uygulamayı kapatınca yarım çizim kaybolmasın ---------- */
-const OPEN = 'parca-atolyesi/open'; let snap;
+const OPEN = 'parca-atolyesi/open', FLIP = 'parca-atolyesi/gecis'; let snap;
 const keep = () => { try { const s = snap?.(); if (s?.part && (s.part.own || s.sk || s.cmd || s.lesson)) localStorage.setItem(OPEN, JSON.stringify({ at: Date.now(), ...s })); else localStorage.removeItem(OPEN); } catch { /* yer yoksa son kayıt açılır */ } };
-const back = () => { try { const s = JSON.parse(localStorage.getItem(OPEN)); localStorage.removeItem(OPEN); return s && Date.now() - s.at < 3 * 864e5 ? s : {}; } catch { return {}; } };
+const back = () => { try { const s = JSON.parse(localStorage.getItem(OPEN)); localStorage.removeItem(OPEN); return s && Date.now() - s.at < 3 * 864e5 ? { ...s, cold: !sessionStorage.getItem(FLIP) } : {}; } catch { return {}; } };
 window.claude = { hot: { snapshot: f => { snap = f; }, ready: go => go(back()) } };
 addEventListener('visibilitychange', () => { if (document.hidden) keep(); }); addEventListener('pagehide', keep);
 
@@ -62,16 +62,51 @@ if (!installed) {
   if (touch && !seen) addEventListener('load', () => setTimeout(install, 400)); // ilk gelişte kurulum yolunu göster
 }
 
-/* ---------- internetsiz çalışma ---------- */
-if ('serviceWorker' in navigator && isSecureContext) {
-  const start = async () => {
-    try {
-      const had = !!navigator.serviceWorker.controller, reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
-      const fresh = w => toast('Yeni sürüm indi.', 'Şimdi geç', () => { navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); w.postMessage('gec'); }); // düğmeye basılmazsa bir sonraki açılışta gelir
-      const watch = w => w?.addEventListener('statechange', () => { if (w.state === 'activated' && !had && installed) toast('Hazır. Artık internetsiz de açılır.'); if (w.state === 'installed' && had) fresh(w); });
-      if (reg.waiting && had) fresh(reg.waiting); watch(reg.installing); reg.addEventListener('updatefound', () => watch(reg.installing)); // sürüm, motor yüklenirken inmiş olabilir
-    } catch (e) { console.warn('İnternetsiz çalışma kurulamadı', e); }
-  };
+/* ---------- internetsiz çalışma ve güncelleme ---------- */
+const DATE = '2 Ocak 2027', SW = 'serviceWorker' in navigator && isSecureContext; let reg = null, had = false, asked = false, lastLook = 0, hiddenAt = 0, idleYet = true;
+const touchOff = () => { idleYet = false; }; addEventListener('pointerdown', touchOff, true); addEventListener('keydown', touchOff, true); // açılışta ya da uzun aradan sonra, henüz bir şeye dokunulmadıysa
+/** Yarım iş yokken geçilebilir: açık çizim, komut, ders ya da pencere kesilmesin */
+const idle = () => { const s = snap?.(); return !!s && !s.sk && !s.cmd && !s.lesson && !$('dlg').open && !document.activeElement?.matches?.('input,textarea'); };
+let flipping = false; const flip = w => {
+  if (flipping) return; flipping = true; const go = () => { if (flipping === 2) return; flipping = 2; try { sessionStorage.setItem(FLIP, '1'); } catch { /* sorun değil */ } keep(); location.reload(); };
+  navigator.serviceWorker.addEventListener('controllerchange', go, { once: true }); if (w.state === 'activated') { go(); return; } w.postMessage('gec'); setTimeout(go, 5000); // haber gelmezse de yenile
+};
+/** İnme bitince döner, yarıda kalırsa hata verir */
+const landed = w => new Promise((yes, no) => { const f = () => { if (['installed', 'activating', 'activated'].includes(w.state)) yes(); else if (w.state === 'redundant') no(new Error('inemedi')); }; w.addEventListener('statechange', f); f(); });
+const busyFace = (t, more = '') => { if ($('dlg').open && $('dlg').dataset.v === 'yeni') $('dlg').querySelector('.upd').innerHTML = `<p>${t}</p>${more}`; };
+/** Yeni sürüm indi: kullanıcı istediyse ya da uygulamaya yeni dönüldüyse hemen geçilir, yoksa düğmeyle sorulur */
+function ready(w) { if (asked) return; if (idleYet && idle()) { flip(w); return; } toast('Yeni sürüm indi.', 'Şimdi geç', () => flip(w)); }
+function watch(w) {
+  w?.addEventListener('statechange', () => {
+    if (w.state === 'activated' && !had && installed) toast('Hazır. Artık internetsiz de açılır.');
+    if (w.state === 'installed' && had) ready(w);
+  });
+}
+async function look() { lastLook = Date.now(); const r = await reg.update(); return (r || reg).installing || (r || reg).waiting; }
+async function update() {
+  const d = dialog('Güncelleme', `<div class="upd"><p>Yeni sürüm aranıyor.</p></div><p class="note">Sendeki sürüm: ${DATE}</p>`, { re: () => location.reload() }); d.dataset.v = 'yeni';
+  if (!SW) { busyFace('Bu tarayıcıda sayfayı yenilemen yeterli.', `<div class="acts">${act('re', 'reset', 'Sayfayı yenile', 'main')}</div>`); return; }
+  if (!navigator.onLine) { busyFace('İnternet yok. Bağlanınca yeniden dene.'); return; }
+  let w = null; try {
+    if (!reg) await start(); asked = true; w = await look(); if (!w) { asked = false; busyFace('En yeni sürüm sende.'); return; }
+    if (w.state === 'installing') busyFace('Yeni sürüm iniyor. Bitince program kendiliğinden yenilenir.', '<div class="prog" role="progressbar" aria-label="İniyor"><i></i></div>');
+    await landed(w); busyFace('Yeni sürüm hazır, açılıyor.'); flip(w);
+  } catch { asked = false; busyFace(w ? 'Yeni sürüm tam inemedi. İnternetini kontrol edip birazdan yeniden dene.' : 'Şu an bakılamadı. İnternetini kontrol edip birazdan yeniden dene.'); }
+}
+ext.menu.push({ id: 'update', icon: 'reset', title: 'Güncelle', note: `Sendeki sürüm: ${DATE}`, run: update });
+let starting; const start = () => (starting ||= (async () => {
+  had = !!navigator.serviceWorker.controller; reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); lastLook = Date.now();
+  if (reg.waiting && had) ready(reg.waiting); watch(reg.installing); reg.addEventListener('updatefound', () => watch(reg.installing)); // sürüm, motor yüklenirken inmiş olabilir
+})().catch(e => { starting = null; console.warn('İnternetsiz çalışma kurulamadı', e); }));
+if (SW) {
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data?.inen) document.querySelector('#dlg .prog')?.style.setProperty('--p', e.data.inen); });
+  // Telefon uygulamayı bellekten geri getirir, sayfa yeniden yüklenmez; yeni sürüme geri dönünce bakılır
+  addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; } if (Date.now() - hiddenAt > 3e5) idleYet = true;
+    if (!reg) return; if (reg.waiting && had) { ready(reg.waiting); return; } if (Date.now() - lastLook > 6e5) look().catch(() => {});
+  });
+  addEventListener('online', () => { if (reg && Date.now() - lastLook > 6e5) look().catch(() => {}); });
   const t = setInterval(() => { if ($('load').hidden) { clearInterval(t); start(); } }, 400); // motor indikten sonra: aynı dosya iki kez inmesin
 }
+try { if (sessionStorage.getItem(FLIP)) { sessionStorage.removeItem(FLIP); addEventListener('load', () => setTimeout(() => toast('Program güncellendi.'), 700)); } } catch { /* sorun değil */ }
 navigator.storage?.persist?.().catch(() => {});
