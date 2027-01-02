@@ -13,7 +13,7 @@ function matcap() {
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = (i + 0.5) / n * 2 - 1, y = 1 - (j + 0.5) / n * 2, r = Math.hypot(x, y), k = r > 0.995 ? 0.995 / r : 1, N = [x * k, y * k, Math.sqrt(Math.max(0, 1 - Math.min(1, r * k) ** 2))];
     const a = Math.max(0, dot(N, L1)), b = Math.max(0, dot(N, L2)), s = Math.max(0, dot(N, H)) ** 38, band = Math.exp(-(((N[1] + 0.22) / 0.2) ** 2)) * 0.07;
-    const v = 0.43 + 0.5 * a ** 1.15 + 0.14 * b + 0.2 * s - band - 0.12 * (1 - N[2]) ** 2, o = 4 * (j * n + i);
+    const v = 0.43 + 0.5 * a ** 1.15 + 0.2 * b + 0.2 * s - band - 0.12 * (1 - N[2]) ** 2, o = 4 * (j * n + i);
     im.data[o] = clamp(v * 250, 0, 255); im.data[o + 1] = clamp(v * 252, 0, 255); im.data[o + 2] = clamp(v * 256, 0, 255); im.data[o + 3] = 255;
   }
   c.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
@@ -111,25 +111,34 @@ export class Viewer {
   /** Seçim yapılan model: komut açıkken işlemden önceki hâli */
   get M() { return this.base || this.model; }
   setBase(m) { this.base = m; this.hov = null; this.paintMarks(); }
-  clear(g) { for (const o of [...g.children]) { g.remove(o); o.geometry?.dispose(); if (o.material && o.material !== this.mat) o.material.dispose(); } }
+  clear(g) { for (const o of [...g.children]) { g.remove(o); if (o.shared) o.geometry.deleteAttribute('position'); o.geometry?.dispose(); // ortak nokta dizisi silinirse gövde eski kopyayı çizmeyi sürdürür
+      if (o.material && o.material !== this.mat) o.material.dispose(); } }
   setModel(m) {
     this.clear(this.part); this.model = m; this.sel = []; this.hov = null; this.clear(this.marks);
     if (m) {
       const g = this.geo = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(m.nor, 3)); g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+      if (m.col) g.setAttribute('color', new THREE.BufferAttribute(m.col, 3)); if (this.mat.vertexColors !== !!m.col) { this.mat.vertexColors = !!m.col; this.mat.needsUpdate = true; } this.mat.color.set(m.col ? '#ffffff' : this.tone || '#c3c8ce'); // montajda her parçanın kendi rengi
       this.body = new THREE.Mesh(g, this.mat); this.body.frustumCulled = false; this.part.add(this.body);
       this.edges = lineMesh(segments(m.line, m.edges.filter(e => !e.smooth)), this.ink || '#1a1d22', 1.6); this.soft = lineMesh(segments(m.line, m.edges.filter(e => e.smooth)), this.ink || '#1a1d22', 1); this.soft.material.uniforms.alpha.value = 0.28;
       this.part.add(this.soft, this.edges); this.size = len(sub(m.box[1], m.box[0])); this.applyStyle();
     } else this.geo = this.body = this.edges = this.soft = null;
     this.cut(this.section); this.invalidate();
   }
-  setColor(c) { this.mat.color.set(c); this.invalidate(); }
+  setColor(c) { this.tone = c; if (!this.mat.vertexColors) this.mat.color.set(c); this.invalidate(); }
+  /** Montajda parçalar yer değiştirince: diziler yerinde değişti, ekrana yeniden gönder */
+  sync() {
+    const m = this.model; if (!m || !this.geo) return; this.geo.getAttribute('position').needsUpdate = this.geo.getAttribute('normal').needsUpdate = true;
+    for (const [o, s] of [[this.edges, false], [this.soft, true]]) { const d = o.geometry.getAttribute('pa').data; d.array.set(segments(m.line, m.edges.filter(e => !!e.smooth === s))); d.needsUpdate = true; } this.pk = null; this.paintMarks();
+  }
+  /** Ekran noktasının, p'den geçen ve ekrana paralel düzlemdeki karşılığı */
+  lift(x, y, p) { const B = this.basis(), c = this.center, o = add(this.t, add(mul(B.r, (x - c[0]) / this.s), mul(B.u, -(y - c[1]) / this.s))); return add(o, mul(B.n, dot(sub(p, o), B.n))); }
   setInk(c) { this.ink = c; for (const e of [this.edges, this.soft]) if (e) e.material.uniforms.col.value.set(c); this.invalidate(); }
   setStyle(s) { this.style = s; this.applyStyle(); this.invalidate(); }
   applyStyle() { if (!this.body) return; this.edges.visible = this.style !== 'shade'; this.soft.visible = this.style === 'edges'; const x = this.style === 'xray'; this.mat.transparent = x; this.mat.opacity = x ? 0.32 : 1; this.mat.depthWrite = !x; this.edges.material.depthTest = !x; this.mat.needsUpdate = true; }
   faceMesh(ids, color, opacity) {
     const m = this.M, idx = []; for (const i of ids) for (let k = m.faces[i].start; k < m.faces[i].start + m.faces[i].count; k++) idx.push(m.idx[k]);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', m === this.model ? this.geo.getAttribute('position') : (m.attr ||= new THREE.BufferAttribute(m.pos, 3))); g.setIndex(idx);
-    const o = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, clippingPlanes: this.plane ? [this.plane] : [] })); o.frustumCulled = false; return o;
+    const o = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, clippingPlanes: this.plane ? [this.plane] : [] })); o.frustumCulled = false; o.shared = m === this.model; return o;
   }
   setSel(list) { this.sel = list; this.paintMarks(); }
   setHover(h) { if ((h?.t || '') + (h?.i ?? '') === (this.hov?.t || '') + (this.hov?.i ?? '')) return; this.hov = h; this.paintMarks(); }
@@ -233,7 +242,7 @@ export class Viewer {
   /* ---------- dokunma ve fare ---------- */
   down(e) {
     this.canvas.setPointerCapture(e.pointerId); this.ptr.set(e.pointerId, [e.offsetX, e.offsetY]); this.anim = null;
-    this.g = { x: e.offsetX, y: e.offsetY, lx: e.offsetX, ly: e.offsetY, moved: this.ptr.size > 1, mode: e.button === 2 || e.shiftKey || (e.button === 1 && e.ctrlKey) ? 'pan' : 'orbit', btn: e.button }; if (this.ptr.size > 1) this.pin = this.pair();
+    this.g = { x: e.offsetX, y: e.offsetY, lx: e.offsetX, ly: e.offsetY, moved: this.ptr.size > 1, mode: e.button === 2 || e.shiftKey || (e.button === 1 && e.ctrlKey) ? 'pan' : 'orbit', btn: e.button, grab: this.ptr.size === 1 && e.button === 0 && !e.shiftKey && !e.ctrlKey && !!this.api.onGrab?.(e.offsetX, e.offsetY, e.pointerType !== 'mouse') }; if (this.ptr.size > 1) { this.pin = this.pair(); this.api.onDrop?.(); }
   }
   pair() { const [a, b] = [...this.ptr.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; }
   move(e) {
@@ -242,10 +251,10 @@ export class Viewer {
     if (this.ptr.size > 1) { const n = this.pair(); if (this.pin) { this.pan(n.m[0] - this.pin.m[0], n.m[1] - this.pin.m[1]); this.zoom(n.d / (this.pin.d || 1), ...n.m); } this.pin = n; return; }
     const g = this.g; if (!g) return; if (!g.moved && Math.hypot(e.offsetX - g.x, e.offsetY - g.y) < (e.pointerType === 'mouse' ? 4 : 9)) return;
     if (!g.moved) { g.moved = true; g.lx = e.offsetX; g.ly = e.offsetY; this.setHover(null); }
-    const dx = e.offsetX - g.lx, dy = e.offsetY - g.ly; g.lx = e.offsetX; g.ly = e.offsetY; if (g.mode === 'pan') this.pan(dx, dy); else this.orbit(dx, dy);
+    if (g.grab) { this.api.onDrag(e.offsetX, e.offsetY); return; } const dx = e.offsetX - g.lx, dy = e.offsetY - g.ly; g.lx = e.offsetX; g.ly = e.offsetY; if (g.mode === 'pan') this.pan(dx, dy); else this.orbit(dx, dy);
   }
-  up(e) { this.ptr.delete(e.pointerId); this.pin = null; const g = this.g; if (this.ptr.size) { if (g) { const [q] = this.ptr.values(); g.lx = q[0]; g.ly = q[1]; } return; } this.g = null; if (g && !g.moved && g.btn === 0) this.api.onTap?.(e.offsetX, e.offsetY, e.pointerType !== 'mouse', e.shiftKey || e.ctrlKey || e.metaKey); }
-  cancel(e) { this.ptr.delete(e.pointerId); this.pin = null; this.g = null; }
+  up(e) { this.ptr.delete(e.pointerId); this.pin = null; const g = this.g; if (this.ptr.size) { if (g) { const [q] = this.ptr.values(); g.lx = q[0]; g.ly = q[1]; } return; } this.g = null; if (g?.grab) this.api.onDrop(); if (g && !g.moved && g.btn === 0) this.api.onTap?.(e.offsetX, e.offsetY, e.pointerType !== 'mouse', e.shiftKey || e.ctrlKey || e.metaKey); }
+  cancel(e) { this.ptr.delete(e.pointerId); this.pin = null; if (this.g?.grab) this.api.onDrop(); this.g = null; }
 
   /* ---------- görüş küpü ---------- */
   cubeFaces() {

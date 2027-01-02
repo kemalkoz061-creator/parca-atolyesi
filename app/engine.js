@@ -2,7 +2,7 @@
 // Çekirdek bir işlemde çökerse yenisi açılır, parça geri yüklenir ve çökerten işlem hatalı diye işaretlenir.
 export class Engine {
   constructor({ progress, ready, failed }) {
-    Object.assign(this, { progress, onReady: ready, failed, wait: new Map(), n: 0, ok: false, blobs: new Map(), poison: new Set(), last: [] }); this.start();
+    Object.assign(this, { progress, onReady: ready, failed, wait: new Map(), n: 0, ok: false, blobs: new Map(), poison: new Set(), last: [], gen: 0 }); this.start();
   }
   start() {
     try {
@@ -24,7 +24,8 @@ export class Engine {
   send(cmd, args = {}) { return new Promise((yes, no) => { const id = ++this.n; this.wait.set(id, { yes, no, cmd, args }); if (this.w) this.w.postMessage({ id, cmd, args }); else if (this.ok) this.run(id, cmd, args); }); }
   /** Çöken çekirdeğin yerine yenisini aç */
   async restart() {
-    for (const q of this.wait.values()) q.no(new Error('Motor yeniden başladı')); this.wait.clear(); this.ok = false;
+    for (const q of this.wait.values()) q.no(new Error('Motor yeniden başladı')); this.wait.clear(); this.ok = false; this.gen++; // montaj parçaları yeni çekirdeğe yeniden verilir
+   
     const up = new Promise(r => { this.up = r; }); if (this.w) { this.w.terminate(); this.start(); } else this.local(); await up; this.up = null;
     for (const b of this.blobs.values()) await this.send('blob', b);
   }

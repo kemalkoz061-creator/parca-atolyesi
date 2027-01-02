@@ -17,6 +17,6 @@ export const crashed = K.crashed;
 export function handle(cmd, a) {
   if (cmd === 'rebuild') return K.rebuild(a.features);
   if (cmd === 'blob') return K.setBlob(a.id, a.data) && true;
-  return { measure: () => K.measure(a.a, a.b), step: K.toSTEP, stl: K.toSTL, project: () => K.project(a.views) }[cmd]();
+  return { hold: () => K.hold(a.key, a.features), keepOnly: () => K.keepOnly(a.keys), asmProject: () => K.asmProject(a.list, a.views), asmClash: () => K.asmClash(a.list), asmStep: () => K.asmSTEP(a.list), asmMeasure: () => K.asmMeasure(a.a, a.b), measure: () => K.measure(a.a, a.b), step: K.toSTEP, stl: K.toSTL, project: () => K.project(a.views) }[cmd]();
 }
 export const moves = r => { const t = []; const m = r?.model; if (m) t.push(m.pos.buffer, m.nor.buffer, m.idx.buffer, m.line.buffer); if (r instanceof Uint8Array && r.byteLength === r.buffer.byteLength) t.push(r.buffer); return t; };

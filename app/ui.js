@@ -34,6 +34,9 @@ export function toast(msg, label, fn) {
   t.hidden = false; clearTimeout(tt); tt = setTimeout(() => { t.hidden = true; }, label ? 7000 : Math.max(2600, msg.length * 70));
 }
 
+/** “Geri al” yazan bildirim, başka bir iş yapılınca kalksın; yoksa yeni işi geri alır */
+export const untoast = () => { const t = $('toast'); if (t.querySelector('button')) t.hidden = true; };
+
 /* ---------- pencere ---------- */
 export function dialog(title, html, on = {}) {
   const d = $('dlg'); d.dataset.v = ''; d.innerHTML = `<div><header><h2>${esc(title)}</h2><button type="button" data-a="_x" aria-label="Kapat">${icon('close')}</button></header>${html}</div>`;

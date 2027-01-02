@@ -3,6 +3,7 @@
 // Geometri motoru: Open CASCADE Technology (LGPL 2.1), replicad-opencascadejs derlemesi.
 import init from '../lib/occt.js';
 import { findRegions, pickRegions, toPolygon } from './profile.js';
+import { Veil, place, shadow, spans, turn, unturn, weld } from './veil.js';
 import { PLANES, frameOn, shifted, to3, to2, add, sub, mul, dot, cross, len, unit, viewY } from './geom.js';
 
 let oc, S, C, SH, hollow;
@@ -29,7 +30,7 @@ function sweep(keep) {
 }
 function heldBy(chain) {
   const keep = new Set();
-  for (const r of chain) for (const part of [r.cur, ...(r.tools?.tools || [])]) if (part) {
+  for (const r of [...chain, ...[...parts.values()].map(p => ({ cur: p }))]) for (const part of [r.cur, ...(r.tools?.tools || [])]) if (part) {
     keep.add(part.shape); for (const q of part.faces) keep.add(q.face); if (part.edges) for (const e of part.edges) keep.add(e.shape);
   }
   return keep;
@@ -44,7 +45,7 @@ export const crashed = e => e instanceof WebAssembly.RuntimeError || (e instance
 const crash = id => Object.assign(new Error('Motor durdu'), { crash: id || true });
 
 export async function boot(wasmBinary) {
-  oc = await init({ wasmBinary, print() {}, printErr() {} }); bin = []; meshed = []; chain = []; cur = null;
+  oc = await init({ wasmBinary, print() {}, printErr() {} }); bin = []; meshed = []; chain = []; cur = null; parts.clear();
   const probe = new oc.gp_Ax1_1().Location(); hollow = probe.$$.ptrType.registeredClass.rawDestructor;
   S = oc.GeomAbs_SurfaceType; C = oc.GeomAbs_CurveType; SH = oc.TopAbs_ShapeEnum;
 }
@@ -90,8 +91,8 @@ function surfInfo(face) {
   const V = (u, v) => xyz(a.Value(u, v));
   if (t === S.GeomAbs_Plane) {
     const pl = T(a.Plane()), n = xyz(T(pl.Axis()).Direction()), p = xyz(pl.Location());
-    const m = isRev(face) ? mul(n, -1) : n, c = canon(n);
-    return { k: 'plane', n: m, p, key: [...c, dot(c, p)] };
+    const old = isRev(face) ? mul(n, -1) : n, left = !pl.Direct(), m = left ? mul(old, -1) : old, c = canon(n); // döndürmeyle oluşan düzlemlerin eksen takımı sol elli olabilir; o zaman yön terstir
+    return { k: 'plane', n: m, ...(left ? { n0: old } : {}), p, key: [...c, dot(c, p)] };
   }
   if (t === S.GeomAbs_Cylinder) {
     const cy = T(a.Cylinder()), ax = T(cy.Axis()), d = canon(xyz(ax.Direction())), q = xyz(ax.Location()), p = sub(q, mul(d, dot(q, d)));
@@ -162,7 +163,7 @@ function nameFaces(shape, sources, fid, fresh = null) {
   });
 }
 
-function edgeTable(faces) {
+function edgeTable(faces, seams = null) {
   const map = new Map(), list = [];
   faces.forEach((f, i) => {
     for (const raw of explore(f.face, SH.TopAbs_EDGE)) {
@@ -175,7 +176,7 @@ function edgeTable(faces) {
   const out = [];
   for (const e of list) {
     if (oc.BRep_Tool.Degenerated(e.shape)) continue;
-    if (e.f.length >= 2 && e.f.every(i => i === e.f[0])) continue; // silindirin dikiş çizgisi
+    if (e.f.length >= 2 && e.f.every(i => i === e.f[0])) { seams?.push(e); continue; } // silindirin dikiş çizgisi
     const names = [...new Set(e.f.map(i => faces[i].name))].sort();
     out.push({ shape: e.shape, f: [...new Set(e.f)], names: names.length > 1 ? names : [names[0], names[0]], ...curveInfo(e.shape) });
   }
@@ -216,7 +217,7 @@ export function planeFrame(plane, cur) {
   if (plane.face) {
     const f = findFace(cur, plane.face) || fail('Çizimin durduğu yüzey artık yok. Çizimi başka bir yüzeye taşı ya da sil.');
     if (f.info.k !== 'plane') fail('Çizim yalnızca düz bir yüzeye yapılabilir.');
-    return shifted(frameOn(f.info.p, f.info.n), plane.off || 0);
+    return shifted(frameOn(f.info.p, plane.face.y || !f.info.n0 ? f.info.n : f.info.n0), plane.off || 0); // y: yönü doğru bilinen yeni seçim; eski kayıtlarda çizim aynı yerde kalsın
   }
   return shifted(PLANES[plane.base], plane.off || 0);
 }
@@ -508,7 +509,7 @@ const OPS = {
 };
 
 /* ---------- yeniden kurma (önbellekli) ---------- */
-const blobs = new Map();
+const blobs = new Map(), parts = new Map(); // parts: montajdaki parçaların hazır şekilleri
 export const setBlob = (id, data) => blobs.set(id, data);
 let chain = [], cur = null;
 
@@ -675,10 +676,8 @@ function hlr(shape, v) {
     oc.BRepLib.BuildCurves3d_2(s);
     return explore(s, SH.TopAbs_EDGE).map(e => flat(T(oc.TopoDS.Edge_1(e)))).filter(Boolean);
   };
-  const out = {
-    vis: [...grab(R.VCompound_1()), ...grab(R.OutLineVCompound_1())], soft: grab(R.Rg1LineVCompound_1()),
-    hid: v.hidden === false ? [] : [...grab(R.HCompound_1()), ...grab(R.OutLineHCompound_1())],
-  };
+  const some = names => names.flatMap(n => grab(R[n + '_1']()));
+  const out = { vis: some(['VCompound', 'OutLineVCompound']), soft: some(['Rg1LineVCompound']), hid: v.hidden === false ? [] : some(['HCompound', 'OutLineHCompound']) };
   drop(R); algo.OutLinedShapeNullify(); algo.Remove(1);
   return out;
 }
@@ -712,6 +711,104 @@ function outline(face, v) {
     loops.push(loop);
   }
   return loops;
+}
+/* ---------- montaj ---------- */
+/** Parçayı kurar, şeklini montaj için saklar, ağını döndürür */
+export function hold(key, features) { const r = rebuild(features); if (cur) parts.set(key, cur); return r; }
+/** Montajda artık kullanılmayan parçaları bırakır */
+export function keepOnly(keys) { const old = heldBy(chain), ok = new Set(keys); for (const k of [...parts.keys()]) if (!ok.has(k)) parts.delete(k); const keep = heldBy(chain); for (const o of old) if (!keep.has(o)) drop(o); return true; }
+/** L: [{k: parça anahtarı, m: 3×4 yerleşim, solid: kesitte kesilmez}] */
+const placed = q => { const p = parts.get(q.k) || fail('Montajdaki bir parça hazır değil.'), t = T(new oc.gp_Trsf_1()); t.SetValues(...q.m); return T(p.shape.Moved(T(new oc.TopLoc_Location_2(t)), false)); };
+/** Montajı parça adları ve renkleriyle yazar. L'deki her öğede ayrıca name ve col ([r, g, b] 0–1) bulunur */
+export function asmSTEP(L) {
+  const text = s => T(new oc.TCollection_ExtendedString_2(s, true));
+  try {
+    const doc = new oc.TDocStd_Document(text('XmlOcaf')), h = T(new oc.Handle_TDocStd_Document_2(doc)); oc.XCAFDoc_ShapeTool.SetAutoNaming(false);
+    const top = T(doc.Main()), shapes = T(oc.XCAFDoc_DocumentTool.ShapeTool(top)).get(), colors = T(oc.XCAFDoc_DocumentTool.ColorTool(top)).get();
+    for (const q of L) { const n = T(shapes.NewShape()); shapes.SetShape(n, placed(q)); oc.TDataStd_Name.Set_1(n, text(q.name || 'Parça')); if (q.col) colors.SetColor_3(n, T(new oc.Quantity_ColorRGBA_5(...q.col, 1)), oc.XCAFDoc_ColorType.XCAFDoc_ColorSurf); }
+    shapes.UpdateAssemblies(); const ws = T(new oc.Handle_XSControl_WorkSession_2(new oc.XSControl_WorkSession())), w = T(new oc.STEPCAFControl_Writer_2(ws, false)); w.SetColorMode(true); w.SetNameMode(true);
+    oc.Interface_Static.SetIVal('write.step.assembly', 2); oc.Interface_Static.SetIVal('write.step.schema', 5);
+    w.Transfer_1(h, oc.STEPControl_StepModelType.STEPControl_AsIs, null, range());
+    if (w.Write('/out.step') !== oc.IFSelect_ReturnStatus.IFSelect_RetDone) throw new Error('STEP yazılamadı');
+    const d = oc.FS.readFile('/out.step'); oc.FS.unlink('/out.step'); return d;
+  } finally { sweepKeep(); }
+}
+/** Montaj resmi için şeklin üçgenleri ve kenar eğrileri */
+function netOf(shape, faces) {
+  const b = bbox(shape), lin = Math.max(0.004, len(sub(b[1], b[0])) * 0.00025), pos = [], idx = []; mesh(shape, lin, 0.12);
+  for (const { face } of faces) {
+    const loc = T(new oc.TopLoc_Location_1()), h = T(oc.BRep_Tool.Triangulation(face, loc, 0)); if (h.IsNull()) continue;
+    const tr = h.get(), M = loc.IsIdentity() ? null : T(loc.Transformation()), base = pos.length / 3 - 1, rev = isRev(face);
+    for (let k = 1, n = tr.NbNodes(); k <= n; k++) { let p = tr.Node(k); if (M) { const q = p.Transformed(M); drop(p); p = q; } pos.push(p.X(), p.Y(), p.Z()); drop(p); }
+    for (let k = 1, n = tr.NbTriangles(); k <= n; k++) { const t = tr.Triangle(k), a = base + t.Value(1), c = base + t.Value(2), d = base + t.Value(3); drop(t); if (rev) idx.push(a, d, c); else idx.push(a, c, d); }
+  }
+  const seams = [], lines = edgeTable(faces, seams).map(e => { const c = curve3(e.shape), g = e.f.length === 2 ? oc.BRep_Tool.Continuity_1(e.shape, faces[e.f[0]].face, faces[e.f[1]].face) : oc.GeomAbs_Shape.GeomAbs_C0; if (g !== oc.GeomAbs_Shape.GeomAbs_C0) { c[g === oc.GeomAbs_Shape.GeomAbs_G1 || g === oc.GeomAbs_Shape.GeomAbs_C1 ? 'soft' : 'none'] = 1; c.nrm = along(e.shape, faces[e.f[0]].face); } return c; });
+  for (const e of seams) lines.push({ ...curve3(e.shape), none: 1, nrm: along(e.shape, faces[e.f[0]].face) }); // none: kendisi çizilmez; yalnızca bakışta dış hatta denk gelirse çizilir
+  return { pos, idx, lines, lin };
+}
+/** Kenar boyunca üç yerde yüzeyin dikmesi */
+function along(edge, face) {
+  const c = T(new oc.BRepAdaptor_Curve2d_2(edge, face)), s = T(new oc.BRepAdaptor_Surface_2(face, false)), a = c.FirstParameter(), b = c.LastParameter();
+  return [0.15, 0.5, 0.85].map(k => { const q = T(c.Value(a + (b - a) * k)), P = T(new oc.gp_Pnt_1()), U = T(new oc.gp_Vec_1()), W = T(new oc.gp_Vec_1()); s.D1(q.X(), q.Y(), P, U, W); return unit(cross(xyz(U), xyz(W))); });
+}
+function curve3(edge) {
+  const a = T(new oc.BRepAdaptor_Curve_2(edge)), t = a.GetType(), u = a.FirstParameter(), w = a.LastParameter();
+  if (t === C.GeomAbs_Line) return { k: 'l', a: xyz(a.Value(u)), b: xyz(a.Value(w)) };
+  if (t === C.GeomAbs_Circle) { const c = T(a.Circle()); return { k: 'c', o: xyz(c.Location()), x: xyz(T(c.XAxis()).Direction()), y: xyz(T(c.YAxis()).Direction()), r: c.Radius(), u, w }; }
+  return { k: 'p', pts: sample(edge, 0.006) };
+}
+/** Yuvarlak yüzeylerin bu bakıştaki dış hatları */
+function outlines(shape, n, x) {
+  const algo = new oc.HLRBRep_Algo_1(), h = T(new oc.Handle_HLRBRep_Algo_2(algo)); algo.Add_2(shape, 0);
+  algo.Projector_1(T(new oc.HLRAlgo_Projector_2(T(new oc.gp_Ax2_2(Pn([0, 0, 0]), Dr(n), Dr(x)))))); algo.Update(); algo.ShowAll_1();
+  const R = new oc.HLRBRep_HLRToShape(h), s = T(R.OutLineVCompound3d()), out = s.IsNull() ? [] : explore(s, SH.TopAbs_EDGE).map(e => ({ ...curve3(T(oc.TopoDS.Edge_1(e))), rim: 1 }));
+  drop(R); algo.OutLinedShapeNullify(); algo.Remove(1); return out;
+}
+export function asmProject(L, views) {
+  try {
+    return views.map(v => {
+      const hatch = [], S0 = [], Y = viewY(v), whole = c => { // kesilmeyen parça: çizgileri bir kez çıkarılır, sonraki bakışlarda ve eşlerinde yeniden kullanılır
+        const p = parts.get(L[c].k) || fail('Montajdaki bir parça hazır değil.'), m = L[c].m, n = unturn(m, v.n), x = unturn(m, v.x), k = [...n, ...x].map(q => Math.round(q * 1e8)).join(); p.net = p.net || netOf(p.shape, p.faces); if (!p.out || p.out.size > 12) p.out = new Map(); if (!p.out.has(k)) p.out.set(k, outlines(p.shape, n, x));
+        S0.push({ c, m, net: p.net, out: p.out.get(k) });
+      };
+      if (!v.cut) L.forEach((_, c) => whole(c)); else {
+        const P0 = L.map(placed), size = Math.max(...P0.map(diagOf)) * 2 + 10, cp = add(v.cut.p, mul(unit(v.cut.n), -3e-4)), F0 = frameOn(cp, v.cut.n), F = { ...F0, o: add(F0.o, sub(cp, add(F0.o, mul(F0.n, dot(sub(cp, F0.o), F0.n))))) }, sq = [[-size, -size], [size, -size], [size, size], [-size, size]].map((a, i, s) => ({ t: 'l', a, b: s[(i + 1) % 4], id: i })), box = upright(T(T(new oc.BRepPrimAPI_MakePrism_1(faceOf({ outer: sq, holes: [] }, F), Vc(mul(F.n, size)), false, true)).Shape())), d = dot(F.n, cp); // düzlem saç telinden ince geri kaydırılır ki silindirlerin dikiş çizgisine denk gelmesin
+        P0.forEach((s, c) => {
+          const b = bbox(s), h = [0, 1, 2, 3, 4, 5, 6, 7].map(i => dot(F.n, [b[i & 1][0], b[(i >> 1) & 1][1], b[(i >> 2) & 1][2]]) - d); if (Math.max(...h) < 1e-6) return whole(c); if (L[c].solid) { if (Math.min(...h) <= -1e-6 && dot(F.n, mul(add(b[0], b[1]), 0.5)) - d <= 1e-3) whole(c); return; } if (Math.min(...h) > -1e-6) return;
+          const r = bool('Cut', s, [box]); if (!solidsOf(r).length) return; const faces = facesOf(r).map(face => ({ face })); for (const { face } of faces) { const i = surfInfo(face); if (i.k === 'plane' && Math.abs(Math.abs(dot(i.n, F.n)) - 1) < 1e-6 && Math.abs(dot(F.n, i.p) - d) < 1e-4) hatch.push({ c, loops: outline(face, v) }); }
+          S0.push({ c, m: null, net: netOf(r, faces), out: outlines(r, v.n, v.x) });
+        });
+      }
+      const r = { vis: [], soft: [], hid: [] }; if (S0.length) {
+        const veil = new Veil(v, Y); for (const q of S0) veil.add(q.net.pos, q.net.idx, q.m); veil.seal();
+        const lin = Math.max(...S0.map(q => q.net.lin)), opt = { step: Math.max(0.08, veil.s * Math.hypot(veil.w, veil.h) / 900), off: Math.max(0.006, lin * 0.25), tol: 2.5 * lin + 0.01, min: Math.max(0.05, lin * 4) };
+        const edgeOn = (c, m) => c.nrm.every(n => Math.abs(dot(turn(m, n), v.n)) < 1e-5), own = q => q.net.lines.flatMap(c => c.nrm && edgeOn(c, q.m) ? [{ ...c, soft: 0, rim: 1 }] : c.none ? [] : [c]);
+        for (const q of S0) for (const c of [...own(q), ...q.out]) { const s = shadow(place(c, q.m), v.x, Y, v.n); if (s) for (const [a, b, on] of spans(c, s, veil, opt)) { if (!on && (c.soft || v.hidden === false)) continue; for (const g of s.draw(a, b)) (on ? c.soft ? r.soft : r.vis : r.hid).push({ ...g, c: q.c }); } }
+        for (const k in r) r[k] = weld(r[k]);
+      }
+      return { ...r, hatch: v.cut ? hatch : null };
+    });
+  } finally { sweepKeep(); }
+}
+/** Üst üste binen parçalar: [i, j, ortak hacim, üçgenler] */
+export function asmClash(L) {
+  try {
+    const S0 = L.map(placed), B = S0.map(bbox), out = [];
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+      if ([0, 1, 2].some(k => B[i][0][k] > B[j][1][k] - 1e-3 || B[j][0][k] > B[i][1][k] - 1e-3)) continue;
+      let s; try { s = bool('Common', S0[i], [S0[j]]); } catch (e) { if (crashed(e)) throw e; continue; } const q = solidsOf(s); if (!q.length) continue; const v = Math.abs(volume(s)); if (v < 1e-3) continue; out.push({ i, j, v, tris: triangles(s) });
+    }
+    return out;
+  } finally { sweepKeep(); }
+}
+function triangles(shape) {
+  const b = bbox(shape), out = []; mesh(shape, Math.max(0.005, len(sub(b[1], b[0])) * 0.004), 0.4);
+  for (const f of facesOf(shape)) { const loc = T(new oc.TopLoc_Location_1()), h = T(oc.BRep_Tool.Triangulation(f, loc, 0)); if (h.IsNull()) continue; const tr = h.get(), M = T(loc.Transformation()), P = []; for (let k = 1; k <= tr.NbNodes(); k++) P.push(xyz(T(tr.Node(k)).Transformed(M))); for (let k = 1; k <= tr.NbTriangles(); k++) { const t = T(tr.Triangle(k)); for (const n of [1, 2, 3]) out.push(...P[t.Value(n) - 1]); } }
+  return Float32Array.from(out);
+}
+/** Montajda iki yer arasındaki en kısa uzaklık. a, b: {k, m, t: 'f'|'e', i} */
+export function asmMeasure(a, b) {
+  try { const pick = q => { const p = parts.get(q.k), t = T(new oc.gp_Trsf_1()); p.edges = p.edges || edgeTable(p.faces); t.SetValues(...q.m); return T((q.t === 'f' ? p.faces[q.i].face : p.edges[q.i].shape).Moved(T(new oc.TopLoc_Location_2(t)), false)); }; return distance(pick(a), pick(b)); } finally { sweepKeep(); }
 }
 export const isReady = () => !!oc;
 export const isValid = () => { try { return T(new oc.BRepCheck_Analyzer(cur.shape, true, false)).IsValid_2(); } finally { sweepKeep(); } };

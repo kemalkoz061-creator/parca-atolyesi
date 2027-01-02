@@ -5,11 +5,11 @@ import { strokes, textWidth } from './font.js';
 import { nominal, withTol } from './fits.js';
 
 const hyp = Math.hypot, TAU = Math.PI * 2, EPS = 1e-4;
-const num = (v, d = 2) => { const s = v.toFixed(d); return (s.includes('.') ? s.replace(/\.?0+$/, '') : s).replace('.', ','); };
+export const num = (v, d = 2) => { const s = v.toFixed(d); return (s.includes('.') ? s.replace(/\.?0+$/, '') : s).replace('.', ','); };
 const eq = (a, b, e = 1e-3) => Math.abs(a - b) < e;
 const uniq = (list, e = 1e-3) => [...list].sort((a, b) => a - b).filter((v, i, a) => !i || v - a[i - 1] > e);
 
-export const SIZES = { A4: [297, 210], A4D: [210, 297], A3: [420, 297] };
+export const SIZES = { A4: [297, 210], A4D: [210, 297], A3: [420, 297], A2: [594, 420] };
 export const SCALES = [50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01];
 export const scaleName = s => (s >= 1 ? `${num(s)}:1` : `1:${num(1 / s)}`);
 export const paperDefaults = () => ({ size: 'A4', scale: 0, cut: 'none', hidden: true, iso: true, top: null, side: true, mv: {}, rm: [], add: [], tl: {}, sf: [], no: '1', by: '', tol: 'ISO 2768-m', ra: 'Ra 3,2' });
@@ -49,7 +49,7 @@ export function wanted(m, cfg) {
 }
 
 /* ---------- eğri işleri ---------- */
-const curvePts = (c, tol = 0.02) => {
+export const curvePts = (c, tol = 0.02) => {
   if (c.t === 'l') return [c.a, c.b]; if (c.t === 'p') return c.pts;
   let s = 0, w = TAU; if (c.t === 'a') { const g = p => Math.atan2(p[1] - c.o[1], p[0] - c.o[0]), n = v => ((v % TAU) + TAU) % TAU; s = g(c.a); w = n(g(c.b) - s); if (n(g(c.m) - s) > w) w -= TAU; }
   const n = Math.max(8, Math.ceil(Math.abs(w) / (2 * Math.acos(Math.max(0, 1 - Math.min(0.5, tol / c.r)))))); return Array.from({ length: n + 1 }, (_, i) => [c.o[0] + c.r * Math.cos(s + w * i / n), c.o[1] + c.r * Math.sin(s + w * i / n)]);
@@ -62,7 +62,7 @@ function touch(c, r, E, span) {
   const u = [(E[0] - c[0]) / h, (E[1] - c[1]) / h]; return { p: [c[0] + u[0] * r, c[1] + u[1] * r], u: h < r ? [-u[0], -u[1]] : u };
 }
 /** Üst üste binen çizgileri birleştirir; görünen çizginin altındaki kesik çizgiyi atar. */
-function tidy(v) {
+export function tidy(v) {
   const join = list => {
     const L = list.filter(c => c.t === 'l').map(c => { let [a, b] = [c.a, c.b]; if (a[0] > b[0] + EPS || (eq(a[0], b[0], EPS) && a[1] > b[1])) [a, b] = [b, a]; const d = hyp(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; return { u, h: a[0] * -u[1] + a[1] * u[0], s: a[0] * u[0] + a[1] * u[1], e: b[0] * u[0] + b[1] * u[1] }; });
     L.sort((p, q) => p.s - q.s); const out = [];
@@ -78,7 +78,7 @@ function tidy(v) {
   });
   return { ...v, vis, hid };
 }
-function hatchLines(loops, gap) { // 45° tarama
+export function hatchLines(loops, gap) { // 45° tarama
   const R = loops.flat().map(l => l.map(p => [(p[0] + p[1]) * Math.SQRT1_2, (p[1] - p[0]) * Math.SQRT1_2])), ys = R.flat().map(p => p[1]), out = []; if (!ys.length) return out;
   for (let y = Math.ceil(Math.min(...ys) / gap) * gap + 1e-5; y < Math.max(...ys); y += gap) {
     const xs = []; for (const l of R) for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])); }
@@ -179,7 +179,16 @@ export function compose(part, m, proj, cfg, mat, today) {
   const sf = (cfg.sf || []).filter(q => V[q.v] && attached(V[q.v].c.vis, q)); layout(dims, V, s, sf.map(q => markBox(q, V[q.v], cfg.mv[q.id])).filter(Boolean)); if (cut) for (const d of dims) { if (d.v === 'top' && cut === 'front' && 'lr'.includes(d.side)) d.avoid = V.top.at([0, -proj.front.cutAt[2]])[1]; if (d.v === 'front' && cut === 'side' && 'tb'.includes(d.side)) d.avoid = V.front.at([proj.side.cutAt[0], 0])[0]; }
   for (const d of dims) hot.push(drawDim(d, V[d.v], s, { pen, text }, cfg.mv[d.id] || [0, 0]));
 
-  /* kesit izi ve adı */
+  sectionMarks({ pen, text, V, cut, proj, dims }); border(pen, F);
+  title({ pen, text, F, tb, part, cfg, mat, today, m, s, some: sf.length > 0 });
+  /* yüzey işaretleri: en son çizilir ki yerleri bütün çizgilere göre seçilebilsin */
+  const doc = { list: out, W, H, s, V, hot, dims, keys: every.map(d => `${d.v}/${d.key}`), cut, frame: [F.x0, F.y0, F.x1, F.y1], tbox: [F.x1 - tb.w, F.y1 - tb.h] }; doc.marks = sf.map(q => { const k = placeMark(q, V[q.v]); if (!k.box) k.e = q.e || settle(doc, q).e; hot.push(drawMark(k, V[q.v], s, { pen, text }, cfg.mv[q.id] || [0, 0])); return k; });
+  return doc;
+}
+
+/** Kesitin nereden geçtiğini gösteren A-A çizgisi, okları ve kesit görünüşün adı */
+export function sectionMarks({ pen, text, V, cut, proj, dims }) {
+  const CHAIN = [7, 1.2, 0.6, 1.2];
   if (cut) {
     const host = cut === 'front' ? 'top' : 'front', c = proj[cut].cutAt, v = V[host];
     if (v) {
@@ -189,22 +198,18 @@ export function compose(part, m, proj, cfg, mat, today) {
     }
     const t = V[cut]; text('KESİT A-A', t.x + t.w / 2, t.y - dims.filter(d => d.v === cut && d.side === 't' && d.out).reduce((q, d) => Math.max(q, d.out + 8), 9), 4, { al: 0.5, w: 0.45 });
   }
-
-  /* çerçeve ve antet */
+}
+export function border(pen, F) {
   pen([[F.x0, F.y0], [F.x1, F.y0], [F.x1, F.y1], [F.x0, F.y1], [F.x0, F.y0]], 0.7);
   for (const [x, y, dx, dy] of [[(F.x0 + F.x1) / 2, F.y0, 0, -5], [(F.x0 + F.x1) / 2, F.y1, 0, 5], [F.x0, (F.y0 + F.y1) / 2, -5, 0], [F.x1, (F.y0 + F.y1) / 2, 5, 0]]) pen([[x, y], [x + dx, y + dy]], 0.5);
-  title({ pen, text, F, tb, part, cfg, mat, today, m, s, some: sf.length > 0 });
-  /* yüzey işaretleri: en son çizilir ki yerleri bütün çizgilere göre seçilebilsin */
-  const doc = { list: out, W, H, s, V, hot, dims, keys: every.map(d => `${d.v}/${d.key}`), cut, frame: [F.x0, F.y0, F.x1, F.y1], tbox: [F.x1 - tb.w, F.y1 - tb.h] }; doc.marks = sf.map(q => { const k = placeMark(q, V[q.v]); if (!k.box) k.e = q.e || settle(doc, q).e; hot.push(drawMark(k, V[q.v], s, { pen, text }, cfg.mv[q.id] || [0, 0])); return k; });
-  return doc;
 }
 
-function title({ pen, text, F, tb, part, cfg, mat, today, m, s, some }) {
+export function title({ pen, text, F, tb, part, cfg, mat, today, m, s, some, head = 'Parça adı' }) {
   const x0 = F.x1 - tb.w, y0 = F.y1 - tb.h, k = tb.w / 180, X = v => x0 + v * k, mass = m.volume / 1e6 * mat.rho, cell = (a, y, b, h, label, val, H = 3.5, bold, keep = 0) => {
     pen([[X(a), y0 + y], [X(b), y0 + y], [X(b), y0 + y + h], [X(a), y0 + y + h], [X(a), y0 + y]], 0.25); if (label) text(label, X(a) + 1.4, y0 + y + 3.1, 1.9, { w: 0.18 });
     if (val) { const w = textWidth(val, H), z = Math.min(H, H * ((b - a) * k - 3 - keep) / w), q = y0 + y + h - (h - 3.4 - z) / 2 - 0.6; text(val, X(a) + 1.6, q, z, { w: bold ? z / 8 : z / 11 }); return [X(a) + 1.6 + w * z / H, q]; }
   };
-  cell(0, 0, 76, 14, 'Parça adı', part.name, 5, 1); cell(76, 0, 122, 14, 'Malzeme', mat.name, 3.4); cell(122, 0, 152, 14, 'Kütle', mass >= 1 ? num(mass, 3) + ' kg' : num(mass * 1000, 1) + ' g', 3.5); cell(152, 0, 180, 14, 'Ölçek', scaleName(s), 5, 1);
+  cell(0, 0, 76, 14, head, part.name, 5, 1); cell(76, 0, 122, 14, 'Malzeme', mat.name, 3.4); cell(122, 0, 152, 14, 'Kütle', mass >= 1 ? num(mass, 3) + ' kg' : num(mass * 1000, 1) + ' g', 3.5); cell(152, 0, 180, 14, 'Ölçek', scaleName(s), 5, 1);
   cell(0, 14, 40, 11, 'Çizen', cfg.by, 3.4); cell(40, 14, 76, 11, 'Tarih', today, 3.4); cell(76, 14, 122, 11, 'Genel tolerans', cfg.tol, 3.4); const ra = cell(122, 14, 152, 11, 'Yüzey', cfg.ra, 3.4, 0, some ? 8.2 : 0); cell(152, 14, 180, 11, 'Kağıt', cfg.size.replace('D', ''), 3.4);
   cell(0, 25, 76, 11, 'Resim no', cfg.no, 4); cell(76, 25, 122, 11, 'Ölçü birimi', 'mm', 3.4); cell(122, 25, 180, 11, 'İzdüşüm (1. açı)', '');
   if (some && ra) { const [x, y] = ra; text('(', x + 0.5, y, 3.4); pen([[x + 2.7, y - 1.6], [x + 3.6, y], [x + 5.4, y - 3.2]], 0.28); text(')', x + 5.5, y, 3.4); } // öbür yüzeylerde ayrı işaret var
@@ -213,12 +218,12 @@ function title({ pen, text, F, tb, part, cfg, mat, today, m, s, some }) {
   const cx = X(156), cy = y0 + 31.6, r = 3.3, q = 1.7; pen([[cx, cy - q], [cx + 8, cy - r], [cx + 8, cy + r], [cx, cy + q], [cx, cy - q]], 0.3); pen([[cx - 1.5, cy], [cx + 9.5, cy]], 0.13, { d: [3, 0.7, 0.4, 0.7] });
   for (const z of [r, q]) pen(curvePts({ t: 'c', o: [cx + 15, cy], r: z }), 0.3); pen([[cx + 10.6, cy], [cx + 19.4, cy]], 0.13, { d: [3, 0.7, 0.4, 0.7] }); pen([[cx + 15, cy - 4.2], [cx + 15, cy + 4.2]], 0.13, { d: [3, 0.7, 0.4, 0.7] });
 }
-const arrow = (pen, p, d, l = 3, id) => { const n = [-d[1], d[0]], w = l * 0.16; pen([p, [p[0] - d[0] * l + n[0] * w, p[1] - d[1] * l + n[1] * w], [p[0] - d[0] * l - n[0] * w, p[1] - d[1] * l - n[1] * w]], 0, { f: 1, id }); };
+export const arrow = (pen, p, d, l = 3, id) => { const n = [-d[1], d[0]], w = l * 0.16; pen([p, [p[0] - d[0] * l + n[0] * w, p[1] - d[1] * l + n[1] * w], [p[0] - d[0] * l - n[0] * w, p[1] - d[1] * l - n[1] * w]], 0, { f: 1, id }); };
 
 /* ---------- ölçü adları ---------- */
 const holeKey = (g, sp) => `h${axisOf(g.d)}|${sp ? [sp.kind, sp.th || '', sp.through ? 't' : sp.depth].join() : ''}|${(2 * g.r).toFixed(2)}`;
 /** Ölçünün adı: "aile|başlangıç|değer". Sıra numarasına değil ölçünün kendisine bağlıdır; kesit açılsa ya da parçaya yeni basamak eklense de tolerans başka ölçüye atlamaz. */
-function keyOf(d) {
+export function keyOf(d) {
   if (d.hk) return d.hk; let m; if ((m = /^cap(\d+\.\d{3})(\d)(.*)$/.exec(d.id))) return `c${m[2]}:${m[3]}|0|${(2 * m[1]).toFixed(2)}`; if (d.id.startsWith('halka')) return `r${d.v}|0|${(2 * d.r).toFixed(2)}`; if (d.t !== 'lin' || d.id.startsWith('el')) return d.id;
   const i = 'bt'.includes(d.side) ? 0 : 1, flip = d.v === 'top' && i, lo = flip ? -Math.max(d.a[i], d.b[i]) : Math.min(d.a[i], d.b[i]), f = /^(genel|kanal|yer)/.exec(d.id); return `${f ? f[1][0] : 'b'}${{ front: 'xy', top: 'xz', side: 'zy' }[d.v][i]}|${(lo + 0).toFixed(2)}|${d.val.toFixed(2)}`;
 }
@@ -339,7 +344,7 @@ export function attached(vis, d) {
 function cross(a, b, l) { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return o(a, b, l[0]) * o(a, b, l[1]) < 0 && o(l[0], l[1], a) * o(l[0], l[1], b) < 0; }
 
 /** Aynı kenardaki doğrusal ölçüleri sıralara dizer: kısa olan içeride, uzun olan dışarıda. */
-function layout(dims, V, s, blocks = []) { // blocks: yüzey işaretlerinin kutuları; kılavuz çizgili yazılar onların yerine konmaz
+export function layout(dims, V, s, blocks = []) { // blocks: yüzey işaretlerinin kutuları; kılavuz çizgili yazılar onların yerine konmaz
   const G = {}; for (const d of dims) if (d.t === 'lin' && d.inside === undefined && d.off === undefined) (G[d.v + d.side] ||= []).push(d);
   for (const list of Object.values(G)) {
     const i = 'bt'.includes(list[0].side) ? 0 : 1, rows = []; for (const d of list) { d.lo = Math.min(d.a[i], d.b[i]) * s; d.hi = Math.max(d.a[i], d.b[i]) * s; const tw = textWidth(d.txt, 3.5) + 1.5, w = d.hi - d.lo; d.x0 = d.lo; d.x1 = d.hi; if (w < tw + 1) d.x1 = d.hi + tw + 3; if (w < 8) d.x0 = d.lo - 4; }
@@ -368,7 +373,7 @@ function rich(t, x, y, h, { text, pen }, id) { // ⌴ ⌵ ↧ simgeleri çizgiyl
 const richW = (t, h) => t.split(/([⌴⌵↧])/).reduce((a, q) => a + (q === '↧' ? 4.4 : '⌴⌵'.includes(q) && q ? 4.8 : textWidth(q, h)), 0);
 
 /** Ölçüyü çizer; dokunma alanını döndürür. */
-function drawDim(d, v, s, G, mv) {
+export function drawDim(d, v, s, G, mv) {
   const { pen, text } = G, H = 3.5, id = d.id, TH = 0.18;
   if (d.t === 'lin') {
     let A = v.at(d.a), B = v.at(d.b), u, n, a, b;
@@ -475,4 +480,3 @@ export function toCanvas(d, cv, dpi = 200) {
 export function nearCurve(d, x, y, tol) {
   let b = null, D = tol; for (const k in d.V) { const v = d.V[k]; for (const c of v.c.vis) { const p = curvePts(c, 0.05 / d.s).map(v.at); for (let i = 0; i + 1 < p.length; i++) { const X = p[i + 1][0] - p[i][0], Y = p[i + 1][1] - p[i][1], t = Math.max(0, Math.min(1, ((x - p[i][0]) * X + (y - p[i][1]) * Y) / (X * X + Y * Y || 1))), h = hyp(p[i][0] + X * t - x, p[i][1] + Y * t - y); if (h < D) { D = h; b = { v: k, c, p }; } } } } return b;
 }
-export { num };

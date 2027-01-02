@@ -79,4 +79,8 @@ export const SAMPLES = [
   { id: 'somun', name: 'M12 somun', note: 'Altıgen ve diş', mat: 'brass', make: nut },
   { id: 'kutu', name: 'Kutu', note: 'İçi boşaltılmış gövde', mat: 'pom', make: box },
 ];
+/** Hazır montajlar; verisi istenince yüklenir */
+export const ASMS = [{ id: 'yatak', name: 'Rulmanlı yatak', note: 'Mil, rulman, kasnak; 10 parçalı montaj', asm: 1 }];
+/** Örneği açılacak hale getirir */
+export const load = async s => { if (!s.asm) return fresh(s); const r = await fetch(new URL(`./${s.id}.json`, import.meta.url)); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
 export const fresh = s => { const features = s.make(); return { name: s.name, mat: s.mat, features, n: features.length + 1, ...(s.paper && { paper: JSON.parse(JSON.stringify(s.paper)) }) }; };

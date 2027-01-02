@@ -1,12 +1,12 @@
 // home.js — Giriş sayfası: resimli teknik resim ansiklopedisi, ders, örnekler ve kendi parçaların
 import { $, esc, icon, act, dialog, closeDialog } from './ui.js';
 import { ENTRIES, CHAPTERS, PLATE, plate } from './sozluk.js';
-import { SAMPLES } from './samples.js';
+import { SAMPLES, ASMS } from './samples.js';
 import { figure } from './ornek.js';
 
 const fold = t => String(t).toLocaleLowerCase('tr').replace(/[ıi̇]/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c').replace(/’/g, '');
 const fig = (svg, box = '0 0 96 72') => `<span class="fig sema"><svg viewBox="${box}" aria-hidden="true">${svg}</svg></span>`;
-const byId = new Map(ENTRIES.map(e => [e.id, e])), GROUPS = [...new Set(ENTRIES.map(e => e.grup))];
+const ALL = [...ASMS, ...SAMPLES], byId = new Map(ENTRIES.map(e => [e.id, e])), GROUPS = [...new Set(ENTRIES.map(e => e.grup))];
 const progress = () => { try { return JSON.parse(localStorage.getItem('parca-atolyesi/ders')) || {}; } catch { return {}; } };
 
 export class Home {
@@ -27,7 +27,7 @@ export class Home {
   render() {
     const { store, item } = this.api, L = store.list(), last = L.find(p => p.id === store.last) || L[0], m = progress(), n = CHAPTERS.filter(c => m.done?.[c.c]).length, going = m.c !== undefined && (m.c || m.s || n), at = CHAPTERS[m.c] || CHAPTERS[0];
     const pic = p => (p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : icon('part')), q = (...t) => ` data-q="${esc(fold(t.join(' ')))}"`;
-    const tile = (p, body) => `<div class="tile" data-id="${esc(p.id)}"${q(p.name, 'parcalarim')}><button type="button" class="tile" data-h="open">${p.thumb ? `<span class="fig"><img src="${esc(p.thumb)}" alt=""></span>` : `<span class="fig iz">${icon('part')}</span>`}<b>${esc(p.name)}</b></button>${body || ''}</div>`;
+    const tile = (p, body) => `<div class="tile" data-id="${esc(p.id)}"${q(p.name, 'parcalarim')}><button type="button" class="tile" data-h="open">${p.thumb ? `<span class="fig"><img src="${esc(p.thumb)}" alt=""></span>` : `<span class="fig iz">${icon('part')}</span>`}<span><b>${esc(p.name)}</b>${/"kind":"asm"/.test(p.json) ? '<small>Montaj</small>' : ''}</span></button>${body || ''}</div>`;
     this.el.innerHTML = `
       <div class="find"><label>${icon('find')}<input type="search" placeholder="Ara: kesit, tolerans, Ra" aria-label="Ansiklopedide ara" autocomplete="off" enterkeyhint="search"></label></div>
       <div class="book">
@@ -41,9 +41,9 @@ export class Home {
         <p class="none" hidden></p>
       </div>
       <div class="book desk">
-        <section data-sec class="make"><h2>Kendin çiz</h2><div class="menu">${item('new', 'plus', 'Yeni parça', 'Boş sayfayla başla')}${item('guide', 'steps', 'Adım adım ilk parçam', 'Delikli plaka çizerek öğren')}${item('file', 'file', 'Dosya aç', 'STEP ya da proje dosyası')}</div></section>
+        <section data-sec class="make"><h2>Kendin çiz</h2><div class="menu">${item('new', 'plus', 'Yeni parça', 'Boş sayfayla başla')}${item('newasm', 'asm', 'Yeni montaj', 'Parçaları birbirine tak')}${item('guide', 'steps', 'Adım adım ilk parçam', 'Delikli plaka çizerek öğren')}${item('file', 'file', 'Dosya aç', 'STEP ya da proje dosyası')}</div></section>
         ${L.length ? `<section data-sec><h2>Parçaların</h2><div class="grid">${L.slice(0, 6).map(p => tile(p)).join('')}</div>${L.length > 6 ? `<div class="acts">${act('parts', 'open', `Hepsini göster (${L.length})`)}</div>` : ''}</section>` : ''}
-        <section data-sec><h2>Örnek parçalar</h2><div class="grid">${SAMPLES.map(s => `<div class="tile" data-s="${s.id}"${q(s.name, s.note, 'ornek parca')}><button type="button" class="tile" data-h="sample"><span class="fig iz sema">${figure(s.id)}</span><span><b>${s.name}</b><small>${s.note}</small></span></button><div class="two"><button type="button" data-h="sample" aria-label="${s.name}: parçayı aç">Parça</button><button type="button" data-h="draw" aria-label="${s.name}: teknik resmini aç">Resmi</button></div></div>`).join('')}</div></section>
+        <section data-sec><h2>Örnekler</h2><div class="grid">${ALL.map(s => `<div class="tile" data-s="${s.id}"${q(s.name, s.note, 'ornek parca', s.asm ? 'montaj' : '')}><button type="button" class="tile" data-h="sample"><span class="fig iz sema">${figure(s.id)}</span><span><b>${s.name}</b><small>${s.note}</small></span></button><div class="two"><button type="button" data-h="sample" aria-label="${s.name}: ${s.asm ? 'montajı' : 'parçayı'} aç">${s.asm ? 'Montaj' : 'Parça'}</button><button type="button" data-h="draw" aria-label="${s.name}: teknik resmini aç">Resmi</button></div></div>`).join('')}</div></section>
       </div>`;
     for (const [i, s] of this.el.querySelectorAll('.spot').entries()) { s.tabIndex = 0; s.dataset.n = i; s.setAttribute('role', 'button'); s.setAttribute('aria-label', `${i + 1}: ${byId.get(s.dataset.e).t}`); }
   }
@@ -65,7 +65,7 @@ export class Home {
   }
   click(e) {
     const b = e.target.closest('[data-e],[data-h],[data-a]'); if (!b) return; const d = b.dataset, A = this.api;
-    if (d.e) { this.entry(d.e, d.n); return; } const id = b.closest('[data-id]')?.dataset.id, s = SAMPLES.find(q => q.id === b.closest('[data-s]')?.dataset.s);
-    ({ lesson: () => A.lesson(), chapter: () => A.lesson({ c: +d.c, s: 0 }), open: () => A.open(id), new: () => A.fresh(), guide: () => A.guide(), file: () => A.file(), parts: () => A.parts(), sample: () => A.sample(s), draw: () => A.sample(s, true) })[d.h || d.a]?.();
+    if (d.e) { this.entry(d.e, d.n); return; } const id = b.closest('[data-id]')?.dataset.id, s = ALL.find(q => q.id === b.closest('[data-s]')?.dataset.s);
+    ({ lesson: () => A.lesson(), chapter: () => A.lesson({ c: +d.c, s: 0 }), open: () => A.open(id), new: () => A.fresh(), newasm: () => A.freshAsm(), guide: () => A.guide(), file: () => A.file(), parts: () => A.parts(), sample: () => A.sample(s), draw: () => A.sample(s, true) })[d.h || d.a]?.();
   }
 }
